@@ -5,8 +5,12 @@ PREFIX ?= $(HOME)/.local
 .PHONY: build gui test install
 build:
 	CGO_ENABLED=0 go build -o cvescan .
+# shortcut: se manca libxxf86vm-dev ma c'è la libreria di runtime, il linker usa un symlink locale in .build/;
+# con  sudo apt install libxxf86vm-dev  il ripiego non serve più.
 gui:
-	go build -tags gui -o cvescan-gui .
+	@if ! ld -lXxf86vm -o /dev/null 2>/dev/null && ls /usr/lib/*/libXxf86vm.so.1 >/dev/null 2>&1; then \
+		mkdir -p .build && ln -sf $$(ls /usr/lib/*/libXxf86vm.so.1 | head -1) .build/libXxf86vm.so; fi
+	CGO_LDFLAGS="-L$(CURDIR)/.build $(CGO_LDFLAGS)" go build -tags gui -o cvescan-gui .
 test:
 	go vet ./... && go vet -tags gui ./... && go test ./...
 # installa binari, icona e voce nel menu applicazioni (solo per l'utente corrente)

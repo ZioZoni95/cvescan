@@ -2,3 +2,4 @@
 /cvescan-gui
 cvescan-*.json
 cvescan-*-fix.txt
+/.build/
