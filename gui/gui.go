@@ -4,6 +4,7 @@
 package gui
 
 import (
+	_ "embed"
 	"fmt"
 	"image/color"
 	"net/url"
@@ -38,6 +39,12 @@ var columns = []struct {
 	sort string // modalità di ordinamento attivata cliccando l'intestazione
 }{{"SEVERITY", 110, "severità"}, {"CVSS", 60, "CVSS"}, {"ID", 200, "ID"}, {"TIPO", 70, ""},
 	{"PACKAGE", 240, "pacchetto"}, {"INSTALLED", 170, ""}, {"FIXED", 150, ""}, {"SUMMARY", 560, ""}}
+
+//go:embed icon.svg
+var iconSVG []byte
+
+// Icon è l'icona dell'applicazione (finestra, barra superiore, voce del menu desktop).
+var Icon = fyne.NewStaticResource("cvescan.svg", iconSVG)
 
 // darkTheme forza la variante scura del tema di default.
 type darkTheme struct{ fyne.Theme }
@@ -79,6 +86,7 @@ type ui struct {
 func Run(sc *scan.Scanner) error {
 	a := app.NewWithID("dev.cvescan.gui")
 	a.Settings().SetTheme(darkTheme{theme.DefaultTheme()})
+	a.SetIcon(Icon)
 	u := &ui{sc: sc, a: a, w: a.NewWindow("cvescan"), sevOn: map[string]bool{}, sortMode: scan.SortModes[0], vsel: -1}
 	u.w.SetContent(u.build())
 	u.w.Resize(fyne.NewSize(1500, 950))
@@ -103,7 +111,9 @@ func bold(text string) *widget.Label {
 
 func (u *ui) build() fyne.CanvasObject {
 	// barra superiore
-	logo := canvas.NewText("◆ cvescan", sevRGBA["LOW"])
+	logo := canvas.NewText("cvescan", sevRGBA["LOW"])
+	logoImg := canvas.NewImageFromResource(Icon)
+	logoImg.SetMinSize(fyne.NewSize(30, 30))
 	logo.TextSize, logo.TextStyle.Bold = 20, true
 	u.topStats = widget.NewLabel("")
 	scanAll := widget.NewButtonWithIcon("Scansiona tutte", theme.MediaFastForwardIcon(), func() {
@@ -115,7 +125,7 @@ func (u *ui) build() fyne.CanvasObject {
 		}
 		u.poll()
 	})
-	u.topBar = container.NewHBox(logo, layout.NewSpacer(), u.topStats, scanAll, reload)
+	u.topBar = container.NewHBox(logoImg, logo, layout.NewSpacer(), u.topStats, scanAll, reload)
 
 	// elenco immagini
 	isearch := widget.NewEntry()

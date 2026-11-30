@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/theme"
 
@@ -48,5 +49,24 @@ func TestGUISmoke(t *testing.T) {
 		f2, _ := os.Create(p + ".plan.png")
 		defer f2.Close()
 		png.Encode(f2, u.w.Canvas().Capture())
+	}
+}
+
+// L'icona deve essere un SVG valido e rasterizzabile; con CVESCAN_SNAPSHOT ne salva l'anteprima.
+func TestIcon(t *testing.T) {
+	a := test.NewApp()
+	w := a.NewWindow("icona")
+	img := canvas.NewImageFromResource(Icon)
+	img.FillMode = canvas.ImageFillContain
+	w.SetContent(img)
+	w.Resize(fyne.NewSize(256, 256))
+	out := w.Canvas().Capture()
+	if r, g, b, _ := out.At(out.Bounds().Dx()/2, out.Bounds().Dy()/2).RGBA(); r+g+b == 0 {
+		t.Fatal("icona non renderizzata")
+	}
+	if p := os.Getenv("CVESCAN_SNAPSHOT"); p != "" {
+		f, _ := os.Create(p + ".icon.png")
+		defer f.Close()
+		png.Encode(f, out)
 	}
 }
