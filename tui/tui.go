@@ -87,7 +87,9 @@ func (r rect) has(x, y int) bool { return x >= r.x && x < r.x+r.w && y >= r.y &&
 
 type tickMsg struct{}
 
-func tick() tea.Cmd { return tea.Tick(150*time.Millisecond, func(time.Time) tea.Msg { return tickMsg{} }) }
+func tick() tea.Cmd {
+	return tea.Tick(150*time.Millisecond, func(time.Time) tea.Msg { return tickMsg{} })
+}
 
 type model struct {
 	sc                              *scan.Scanner
@@ -380,7 +382,7 @@ func (m *model) viewHeader() string {
 	if stale > 0 {
 		parts = append(parts, lipgloss.NewStyle().Foreground(sevColor["MEDIUM"]).Render(fmt.Sprintf("↻ %d obsolete", stale)))
 	}
-	right := dim.Render("ordinamento: "+scan.SortModes[m.sortMode]+"  │  ? aiuto ")
+	right := dim.Render("ordinamento: " + scan.SortModes[m.sortMode] + "  │  ? aiuto ")
 	left := logo + "  " + strings.Join(parts, dim.Render(" · "))
 	return left + strings.Repeat(" ", max(1, m.w-ansi.StringWidth(left)-ansi.StringWidth(right))) + right
 }
