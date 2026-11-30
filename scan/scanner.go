@@ -1,0 +1,192 @@
+package scan
+
+import (
+	"crypto/sha1"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+)
+
+var unsafeChars = regexp.MustCompile(`[^\w.-]+`)
+
+// SafeName rende un nome immagine utilizzabile come nome file.
+func SafeName(image string) string { return unsafeChars.ReplaceAllString(image, "_") }
+
+// Scanner è lo stato condiviso da TUI e GUI: scansioni in background (max 2 docker save insieme) e cache su disco.
+type Scanner struct {
+	mu      sync.Mutex
+	images  []string          // immagini locali, nell'ordine di docker images
+	ids     map[string]string // immagine -> image ID attuale
+	results map[string]*Result
+	errs    map[string]error
+	status  map[string]string // immagine -> avanzamento, finché la scansione è in corso
+	sem     chan struct{}
+	cache   string
+}
+
+func NewScanner() *Scanner {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		dir = os.TempDir()
+	}
+	s := &Scanner{results: map[string]*Result{}, errs: map[string]error{}, status: map[string]string{},
+		ids: map[string]string{}, sem: make(chan struct{}, 2), cache: filepath.Join(dir, "cvescan")}
+	os.MkdirAll(s.cache, 0o755)
+	files, _ := filepath.Glob(filepath.Join(s.cache, "*.json"))
+	for _, f := range files {
+		var r Result
+		if b, err := os.ReadFile(f); err == nil && json.Unmarshal(b, &r) == nil && r.Info.Image != "" {
+			s.results[r.Info.Image] = &r
+		} // cache illeggibile: si ignora, verrà riscritta alla prossima scansione
+	}
+	s.Refresh()
+	return s
+}
+
+func (s *Scanner) cachePath(image string) string {
+	h := sha1.Sum([]byte(image))
+	name := SafeName(image)
+	if len(name) > 100 {
+		name = name[:100]
+	}
+	return filepath.Join(s.cache, name+"-"+hex.EncodeToString(h[:4])+".json")
+}
+
+// Refresh rilegge l'elenco delle immagini locali (esclusi i tag <none>).
+func (s *Scanner) Refresh() error {
+	out, err := exec.Command("docker", "images", "--no-trunc", "--format", "{{.Repository}}:{{.Tag}}\t{{.ID}}").Output()
+	if err != nil {
+		return err
+	}
+	var imgs []string
+	ids := map[string]string{}
+	for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		name, id, ok := strings.Cut(l, "\t")
+		if !ok || strings.HasPrefix(name, "<none>") || ids[name] != "" {
+			continue
+		}
+		imgs, ids[name] = append(imgs, name), id
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.images, s.ids = imgs, ids
+	return nil
+}
+
+// AddImage aggiunge all'elenco un'immagine passata a mano (es. un ID).
+func (s *Scanner) AddImage(image string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.ids[image]; !ok {
+		s.images = append([]string{image}, s.images...)
+		s.ids[image] = ""
+	}
+}
+
+func (s *Scanner) Images() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.images...)
+}
+
+func (s *Scanner) Known(image string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.ids[image]
+	return ok
+}
+
+// State è la fotografia di un'immagine per la UI.
+type State struct {
+	Result   *Result
+	Err      error
+	Status   string // non vuoto mentre la scansione è in corso o in coda
+	Scanning bool
+	Stale    bool // l'immagine è stata ricostruita dopo la scansione
+}
+
+func (s *Scanner) State(image string) State {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, scanning := s.status[image]
+	r := s.results[image]
+	return State{Result: r, Err: s.errs[image], Status: st, Scanning: scanning,
+		Stale: r != nil && s.ids[image] != "" && r.Info.ImageID != "" && r.Info.ImageID != s.ids[image]}
+}
+
+// Counts: totale immagini, scansionate, in corso, obsolete.
+func (s *Scanner) Counts() (total, scanned, running, stale int) {
+	for _, img := range s.Images() {
+		st := s.State(img)
+		total++
+		if st.Result != nil {
+			scanned++
+		}
+		if st.Scanning {
+			running++
+		}
+		if st.Stale {
+			stale++
+		}
+	}
+	return
+}
+
+// Start mette in coda la scansione (ignorata se è già in corso).
+func (s *Scanner) Start(image string) {
+	s.mu.Lock()
+	if _, busy := s.status[image]; busy || image == "" {
+		s.mu.Unlock()
+		return
+	}
+	s.status[image] = "in coda ..."
+	s.mu.Unlock()
+	go func() {
+		s.sem <- struct{}{}
+		defer func() { <-s.sem }()
+		set := func(m string) { s.mu.Lock(); s.status[image] = m; s.mu.Unlock() }
+		r, err := Scan(image, set)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.status, image)
+		if err != nil {
+			s.errs[image] = err
+			return
+		}
+		delete(s.errs, image)
+		s.results[image] = r
+		if b, err := json.Marshal(r); err == nil {
+			os.WriteFile(s.cachePath(image), b, 0o644)
+		}
+	}()
+}
+
+// StartAll mette in coda le immagini mai scansionate o obsolete; restituisce quante.
+func (s *Scanner) StartAll() int {
+	n := 0
+	for _, img := range s.Images() {
+		if st := s.State(img); !st.Scanning && (st.Result == nil || st.Stale) {
+			s.Start(img)
+			n++
+		}
+	}
+	return n
+}
+
+// Export scrive il JSON e il piano di correzione; base è il percorso senza estensione.
+func Export(r *Result, base string) (string, string, error) {
+	b, err := json.MarshalIndent(r, "", " ")
+	if err != nil {
+		return "", "", err
+	}
+	j, p := base+".json", base+"-fix.txt"
+	if err := os.WriteFile(j, b, 0o644); err != nil {
+		return "", "", err
+	}
+	return j, p, os.WriteFile(p, []byte(strings.Join(FixPlan(r), "\n")+"\n"), 0o644)
+}
