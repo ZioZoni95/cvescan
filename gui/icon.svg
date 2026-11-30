@@ -1,20 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#1e293b"/>
-      <stop offset="1" stop-color="#0b1120"/>
-    </linearGradient>
-    <linearGradient id="shield" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#38bdf8"/>
-      <stop offset="1" stop-color="#22c55e"/>
-    </linearGradient>
-  </defs>
-  <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#bg)"/>
-  <path d="M128 34 L204 62 L204 124 C204 172 172 206 128 222 C84 206 52 172 52 124 L52 62 Z"
-        fill="none" stroke="url(#shield)" stroke-width="14" stroke-linejoin="round"/>
-  <circle cx="120" cy="116" r="38" fill="#0b1120" stroke="#e2e8f0" stroke-width="10"/>
-  <rect x="98" y="98" width="44" height="8" rx="4" fill="#d946ef"/>
-  <rect x="98" y="112" width="34" height="8" rx="4" fill="#ef4444"/>
-  <rect x="98" y="126" width="24" height="8" rx="4" fill="#f59e0b"/>
-  <path d="M147 143 L166 162" stroke="#e2e8f0" stroke-width="14" stroke-linecap="round"/>
+  <!-- solo riempimenti pieni: il rasterizzatore SVG di Fyne sbaglia contorni e sfumature a piccole dimensioni -->
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="#1c1c1e"/>
+  <path d="M128 30 L208 60 L208 124 C208 176 174 210 128 228 C82 210 48 176 48 124 L48 60 Z" fill="#0a84ff"/>
+  <path d="M128 50 L190 73 L190 124 C190 164 164 192 128 208 C92 192 66 164 66 124 L66 73 Z" fill="#0b1a33"/>
+  <path d="M149 139 L159 129 L186 156 L176 166 Z" fill="#f5f5f7"/>
+  <circle cx="120" cy="112" r="42" fill="#f5f5f7"/>
+  <circle cx="120" cy="112" r="32" fill="#0b1a33"/>
+  <rect x="100" y="96" width="40" height="8" rx="4" fill="#bf5af2"/>
+  <rect x="100" y="109" width="31" height="8" rx="4" fill="#ff453a"/>
+  <rect x="100" y="122" width="22" height="8" rx="4" fill="#ff9f0a"/>
 </svg>

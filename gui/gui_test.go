@@ -10,7 +10,6 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/test"
-	"fyne.io/fyne/v2/theme"
 
 	"cvescan/scan"
 )
@@ -23,7 +22,7 @@ func TestGUISmoke(t *testing.T) {
 		t.Skip("imposta CVESCAN_IMAGE con un'immagine già scansionata")
 	}
 	a := test.NewApp()
-	a.Settings().SetTheme(darkTheme{theme.DefaultTheme()})
+	a.Settings().SetTheme(macTheme{})
 	u := &ui{sc: scan.NewScanner(), a: a, w: a.NewWindow("cvescan"), sevOn: map[string]bool{}, sortMode: scan.SortModes[0], vsel: -1}
 	u.w.SetContent(u.build())
 	u.w.Resize(fyne.NewSize(1500, 950))
@@ -45,7 +44,7 @@ func TestGUISmoke(t *testing.T) {
 		}
 		defer f.Close()
 		png.Encode(f, u.w.Canvas().Capture())
-		u.tabs.SelectIndex(1) // secondo screenshot: piano di correzione
+		u.showTab(1) // secondo screenshot: piano di correzione
 		f2, _ := os.Create(p + ".plan.png")
 		defer f2.Close()
 		png.Encode(f2, u.w.Canvas().Capture())

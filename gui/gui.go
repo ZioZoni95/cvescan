@@ -16,6 +16,7 @@ import (
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
@@ -24,21 +25,15 @@ import (
 )
 
 var sevRGBA = map[string]color.NRGBA{
-	"CRITICAL": {0xd9, 0x46, 0xef, 0xff}, "HIGH": {0xef, 0x44, 0x44, 0xff}, "MEDIUM": {0xf5, 0x9e, 0x0b, 0xff},
-	"LOW": {0x38, 0xbd, 0xf8, 0xff}, "UNKNOWN": {0x9c, 0xa3, 0xaf, 0xff},
-}
-
-var sevImportance = map[string]widget.Importance{
-	"CRITICAL": widget.DangerImportance, "HIGH": widget.DangerImportance, "MEDIUM": widget.WarningImportance,
-	"LOW": widget.HighImportance, "UNKNOWN": widget.LowImportance,
+	"CRITICAL": hex("#bf5af2"), "HIGH": hex("#ff453a"), "MEDIUM": hex("#ff9f0a"), "LOW": hex("#64d2ff"), "UNKNOWN": hex("#98989d"),
 }
 
 var columns = []struct {
 	name string
 	w    float32
 	sort string // modalità di ordinamento attivata cliccando l'intestazione
-}{{"SEVERITY", 110, "severità"}, {"CVSS", 60, "CVSS"}, {"ID", 200, "ID"}, {"TIPO", 70, ""},
-	{"PACKAGE", 240, "pacchetto"}, {"INSTALLED", 170, ""}, {"FIXED", 150, ""}, {"SUMMARY", 560, ""}}
+}{{"Severità", 110, "severità"}, {"CVSS", 60, "CVSS"}, {"ID", 190, "ID"}, {"Tipo", 70, ""},
+	{"Pacchetto", 220, "pacchetto"}, {"Installata", 160, ""}, {"Fix", 140, ""}, {"Descrizione", 560, ""}}
 
 //go:embed icon.svg
 var iconSVG []byte
@@ -46,11 +41,117 @@ var iconSVG []byte
 // Icon è l'icona dell'applicazione (finestra, barra superiore, voce del menu desktop).
 var Icon = fyne.NewStaticResource("cvescan.svg", iconSVG)
 
-// darkTheme forza la variante scura del tema di default.
-type darkTheme struct{ fyne.Theme }
+func hex(s string) color.NRGBA {
+	var c color.NRGBA
+	c.A = 0xff
+	if len(s) == 9 {
+		fmt.Sscanf(s, "#%02x%02x%02x%02x", &c.R, &c.G, &c.B, &c.A)
+	} else {
+		fmt.Sscanf(s, "#%02x%02x%02x", &c.R, &c.G, &c.B)
+	}
+	return c
+}
 
-func (t darkTheme) Color(n fyne.ThemeColorName, _ fyne.ThemeVariant) color.Color {
-	return t.Theme.Color(n, theme.VariantDark)
+func alpha(c color.NRGBA, a uint8) color.NRGBA { c.A = a; return c }
+
+var (
+	cardBg    = hex("#2c2c2e")
+	sidebarBg = hex("#232325")
+	secondary = hex("#98989d")
+)
+
+// macTheme: palette scura in stile macOS (colori di sistema, superfici grigie, accento blu, raggi ampi).
+type macTheme struct{}
+
+var macColors = map[fyne.ThemeColorName]color.Color{
+	theme.ColorNameBackground: hex("#1c1c1e"), theme.ColorNameForeground: hex("#f5f5f7"),
+	theme.ColorNameButton: hex("#3a3a3c"), theme.ColorNameDisabledButton: hex("#2c2c2e"),
+	theme.ColorNameDisabled: secondary, theme.ColorNamePlaceHolder: hex("#7c7c80"),
+	theme.ColorNamePrimary: hex("#0a84ff"), theme.ColorNameFocus: hex("#0a84ff99"),
+	theme.ColorNameHover: hex("#ffffff12"), theme.ColorNamePressed: hex("#ffffff1f"),
+	theme.ColorNameSelection: hex("#0a84ff4d"), theme.ColorNameInputBackground: hex("#ffffff0f"),
+	theme.ColorNameInputBorder: hex("#ffffff14"), theme.ColorNameMenuBackground: hex("#2c2c2e"),
+	theme.ColorNameOverlayBackground: hex("#2c2c2e"), theme.ColorNameSeparator: hex("#ffffff12"),
+	theme.ColorNameScrollBar: hex("#ffffff40"), theme.ColorNameHeaderBackground: hex("#1c1c1e"),
+	theme.ColorNameSuccess: hex("#30d158"), theme.ColorNameWarning: hex("#ff9f0a"),
+	theme.ColorNameError: hex("#ff453a"), theme.ColorNameShadow: hex("#00000066"),
+	theme.ColorNameHyperlink: hex("#0a84ff"),
+}
+
+var macSizes = map[fyne.ThemeSizeName]float32{
+	theme.SizeNameText: 13, theme.SizeNameCaptionText: 11, theme.SizeNameHeadingText: 22,
+	theme.SizeNameSubHeadingText: 16, theme.SizeNameInputRadius: 7, theme.SizeNameSelectionRadius: 6,
+	theme.SizeNameInputBorder: 1, theme.SizeNameScrollBarSmall: 3, theme.SizeNameSeparatorThickness: 1,
+}
+
+func (macTheme) Color(n fyne.ThemeColorName, _ fyne.ThemeVariant) color.Color {
+	if c, ok := macColors[n]; ok {
+		return c
+	}
+	return theme.DefaultTheme().Color(n, theme.VariantDark)
+}
+
+func (macTheme) Size(n fyne.ThemeSizeName) float32 {
+	if s, ok := macSizes[n]; ok {
+		return s
+	}
+	return theme.DefaultTheme().Size(n)
+}
+
+func (macTheme) Font(s fyne.TextStyle) fyne.Resource     { return theme.DefaultTheme().Font(s) }
+func (macTheme) Icon(n fyne.ThemeIconName) fyne.Resource { return theme.DefaultTheme().Icon(n) }
+
+// tappable rende cliccabile qualsiasi oggetto, senza lo sfondo/hover di un bottone.
+type tappable struct {
+	widget.BaseWidget
+	obj   fyne.CanvasObject
+	onTap func()
+}
+
+func newTappable(o fyne.CanvasObject, f func()) *tappable {
+	t := &tappable{obj: o, onTap: f}
+	t.ExtendBaseWidget(t)
+	return t
+}
+
+func (t *tappable) CreateRenderer() fyne.WidgetRenderer { return widget.NewSimpleRenderer(t.obj) }
+func (t *tappable) Cursor() desktop.Cursor              { return desktop.PointerCursor }
+func (t *tappable) Tapped(*fyne.PointEvent) {
+	if t.onTap != nil {
+		t.onTap()
+	}
+}
+
+// pill: etichetta colorata arrotondata (badge di severità/stato).
+func newPill() *fyne.Container {
+	bg := canvas.NewRectangle(color.Transparent)
+	bg.CornerRadius = 8
+	t := canvas.NewText("", color.White)
+	t.TextSize, t.TextStyle.Bold = 11, true
+	return container.NewStack(bg, container.New(layout.NewCustomPaddedLayout(2, 2, 8, 8), t))
+}
+
+func setPill(p *fyne.Container, text string, col color.NRGBA) {
+	bg, t := p.Objects[0].(*canvas.Rectangle), p.Objects[1].(*fyne.Container).Objects[0].(*canvas.Text)
+	bg.FillColor, t.Text, t.Color = alpha(col, 0x33), text, col
+	p.Hidden = text == ""
+	p.Refresh()
+}
+
+func caption(text string) *widget.Label {
+	l := widget.NewLabel(text)
+	l.SizeName, l.Importance, l.Truncation = theme.SizeNameCaptionText, widget.LowImportance, fyne.TextTruncateEllipsis
+	return l
+}
+
+func title(s string) string { return strings.ToUpper(s[:1]) + strings.ToLower(s[1:]) }
+
+// splitName separa "registry/path/nome:tag" in nome breve e percorso.
+func splitName(img string) (string, string) {
+	if i := strings.LastIndex(img, "/"); i >= 0 {
+		return img[i+1:], img[:i]
+	}
+	return img, "locale"
 }
 
 type ui struct {
@@ -69,27 +170,29 @@ type ui struct {
 	rows     []scan.Vuln
 	vsel     int
 
-	list                                        *widget.List
-	topStats, title, info, stale, stats, status *widget.Label
-	countLbl                                    *widget.Label
-	topBar, filterBar                           *fyne.Container
-	tabs                                        *container.AppTabs
-	cardCount                                   map[string]*canvas.Text
-	cardBg                                      map[string]*canvas.Rectangle
-	scanBtn, exportBtn, copyBtn                 *widget.Button
-	sortSel                                     *widget.Select
-	table                                       *widget.Table
-	detail, plan                                *widget.RichText
+	list                                    *widget.List
+	topStats, title, path, info, stats      *widget.Label
+	status, countLbl                        *widget.Label
+	stale                                   *fyne.Container
+	topBar, filterBar, vulnTools, planTools *fyne.Container
+	segBtns                                 []*widget.Button
+	pages                                   []fyne.CanvasObject
+	cardCount                               map[string]*canvas.Text
+	cardBg                                  map[string]*canvas.Rectangle
+	scanBtn, exportBtn, copyBtn             *widget.Button
+	sortSel                                 *widget.Select
+	table                                   *widget.Table
+	detail, plan                            *widget.RichText
 }
 
 // Run apre la finestra principale e blocca finché non viene chiusa.
 func Run(sc *scan.Scanner) error {
 	a := app.NewWithID("dev.cvescan.gui")
-	a.Settings().SetTheme(darkTheme{theme.DefaultTheme()})
+	a.Settings().SetTheme(macTheme{})
 	a.SetIcon(Icon)
 	u := &ui{sc: sc, a: a, w: a.NewWindow("cvescan"), sevOn: map[string]bool{}, sortMode: scan.SortModes[0], vsel: -1}
 	u.w.SetContent(u.build())
-	u.w.Resize(fyne.NewSize(1500, 950))
+	u.w.Resize(fyne.NewSize(1440, 900))
 	u.filterImages()
 	if len(u.images) > 0 {
 		u.list.Select(0)
@@ -103,50 +206,52 @@ func Run(sc *scan.Scanner) error {
 	return nil
 }
 
-func bold(text string) *widget.Label {
-	l := widget.NewLabel(text)
-	l.TextStyle.Bold = true
-	return l
+func pad(t, b, l, r float32, o ...fyne.CanvasObject) *fyne.Container {
+	return container.New(layout.NewCustomPaddedLayout(t, b, l, r), o...)
 }
 
 func (u *ui) build() fyne.CanvasObject {
-	// barra superiore
-	logo := canvas.NewText("cvescan", sevRGBA["LOW"])
+	// barra degli strumenti
 	logoImg := canvas.NewImageFromResource(Icon)
-	logoImg.SetMinSize(fyne.NewSize(30, 30))
-	logo.TextSize, logo.TextStyle.Bold = 20, true
-	u.topStats = widget.NewLabel("")
+	logoImg.SetMinSize(fyne.NewSize(26, 26))
+	logo := canvas.NewText("cvescan", hex("#f5f5f7"))
+	logo.TextSize, logo.TextStyle.Bold = 15, true
+	u.topStats = caption("")
+	u.topStats.Truncation = fyne.TextTruncateOff
 	scanAll := widget.NewButtonWithIcon("Scansiona tutte", theme.MediaFastForwardIcon(), func() {
 		u.setStatus(fmt.Sprintf("%d immagini in coda (2 alla volta)", u.sc.StartAll()))
 	})
-	reload := widget.NewButtonWithIcon("Aggiorna elenco", theme.ViewRefreshIcon(), func() {
+	reload := widget.NewButtonWithIcon("Aggiorna", theme.ViewRefreshIcon(), func() {
 		if err := u.sc.Refresh(); err != nil {
 			dialog.ShowError(err, u.w)
 		}
 		u.poll()
 	})
-	u.topBar = container.NewHBox(logoImg, logo, layout.NewSpacer(), u.topStats, scanAll, reload)
+	u.topBar = container.NewHBox(logoImg, container.NewCenter(logo), container.NewCenter(u.topStats), layout.NewSpacer(), scanAll, reload)
 
-	// elenco immagini
+	// sidebar: immagini locali
 	isearch := widget.NewEntry()
-	isearch.SetPlaceHolder("Cerca immagine…")
+	isearch.SetPlaceHolder("Cerca immagine")
+	isearch.ActionItem = widget.NewIcon(theme.SearchIcon())
 	isearch.OnChanged = func(s string) { u.iquery = s; u.filterImages() }
 	u.list = widget.NewList(func() int { return len(u.images) },
 		func() fyne.CanvasObject {
 			name := widget.NewLabel("")
 			name.Truncation = fyne.TextTruncateEllipsis
-			return container.NewBorder(nil, nil, nil, widget.NewLabel(""), name)
+			return container.NewBorder(nil, nil, nil, container.NewCenter(newPill()),
+				container.New(layout.NewCustomPaddedVBoxLayout(-14), name, caption("")))
 		},
 		func(id widget.ListItemID, o fyne.CanvasObject) {
 			if id >= len(u.images) {
 				return
 			}
 			c := o.(*fyne.Container)
-			name, badge := c.Objects[0].(*widget.Label), c.Objects[1].(*widget.Label)
-			name.SetText(u.images[id])
-			text, imp := u.badge(u.images[id])
-			badge.Text, badge.Importance = text, imp
-			badge.TextStyle.Bold = imp == widget.DangerImportance
+			texts := c.Objects[0].(*fyne.Container)
+			short, dir := splitName(u.images[id])
+			texts.Objects[0].(*widget.Label).SetText(short)
+			texts.Objects[1].(*widget.Label).SetText(dir)
+			text, col := u.badge(u.images[id])
+			setPill(c.Objects[1].(*fyne.Container).Objects[0].(*fyne.Container), text, col)
 			c.Refresh() // ricalcola il layout: la larghezza del badge cambia col testo
 		})
 	u.list.OnSelected = func(id widget.ListItemID) {
@@ -155,73 +260,82 @@ func (u *ui) build() fyne.CanvasObject {
 			u.poll()
 		}
 	}
-	sidebar := container.NewBorder(isearch, nil, nil, nil, u.list)
+	section := caption("IMMAGINI LOCALI")
+	section.TextStyle.Bold = true
+	sidebar := container.NewStack(canvas.NewRectangle(sidebarBg),
+		pad(12, 8, 10, 10, container.NewBorder(container.NewVBox(isearch, section), nil, nil, nil, u.list)))
 
 	// intestazione dell'immagine
-	u.title = bold("")
-	u.title.Truncation = fyne.TextTruncateEllipsis
-	u.info = widget.NewLabel("")
-	u.info.Wrapping = fyne.TextWrapWord
-	u.stale = widget.NewLabel("")
-	u.stale.Importance = widget.WarningImportance
-	u.stats = widget.NewLabel("")
+	u.title = widget.NewLabel("")
+	u.title.SizeName, u.title.TextStyle.Bold, u.title.Truncation = theme.SizeNameHeadingText, true, fyne.TextTruncateEllipsis
+	u.path, u.info, u.stats = caption(""), caption(""), caption("")
+	u.info.Wrapping, u.info.Truncation = fyne.TextWrapWord, fyne.TextTruncateOff
+	u.stale = newPill()
 	u.scanBtn = widget.NewButtonWithIcon("Scansiona", theme.SearchIcon(), func() { u.sc.Start(u.sel); u.poll() })
 	u.scanBtn.Importance = widget.HighImportance
-	u.exportBtn = widget.NewButtonWithIcon("Esporta JSON + piano", theme.DocumentSaveIcon(), u.export)
-	head := container.NewBorder(nil, nil, nil, container.NewHBox(u.scanBtn, u.exportBtn), u.title)
+	u.exportBtn = widget.NewButtonWithIcon("Esporta", theme.DocumentSaveIcon(), u.export)
+	head := container.NewBorder(nil, nil, nil, container.NewCenter(container.NewHBox(u.exportBtn, u.scanBtn)),
+		container.New(layout.NewCustomPaddedVBoxLayout(-12), u.title, u.path))
 
 	// card per severità: clic = filtra
 	u.cardCount, u.cardBg = map[string]*canvas.Text{}, map[string]*canvas.Rectangle{}
 	var cards []fyne.CanvasObject
 	for _, s := range scan.Sevs {
 		s, col := s, sevRGBA[s]
-		bg := canvas.NewRectangle(color.NRGBA{col.R, col.G, col.B, 0x26})
-		bg.CornerRadius, bg.StrokeColor = 10, col
-		name := canvas.NewText(s, col)
-		name.TextSize, name.TextStyle.Bold = 12, true
-		cnt := canvas.NewText("–", col)
-		cnt.TextSize, cnt.TextStyle.Bold = 30, true
-		btn := widget.NewButton("", func() {
-			u.sevOn[s] = !u.sevOn[s]
-			u.applyFilters()
-		})
-		btn.Importance = widget.LowImportance
+		bg := canvas.NewRectangle(cardBg)
+		bg.CornerRadius = 12
+		name := canvas.NewText(title(s), secondary)
+		name.TextSize = 12
+		cnt := canvas.NewText("—", secondary)
+		cnt.TextSize, cnt.TextStyle.Bold = 26, true
+		dot := container.NewGridWrap(fyne.NewSize(8, 8), canvas.NewCircle(col))
 		u.cardCount[s], u.cardBg[s] = cnt, bg
-		cards = append(cards, container.NewStack(bg, btn, container.NewPadded(container.NewVBox(name, cnt))))
+		cards = append(cards, newTappable(container.NewStack(bg,
+			pad(10, 10, 14, 14, container.NewVBox(container.NewHBox(container.NewCenter(dot), name), cnt))),
+			func() { u.sevOn[s] = !u.sevOn[s]; u.applyFilters() }))
 	}
-	header := container.NewVBox(head, u.info, u.stale, container.NewGridWithColumns(len(cards), cards...), u.stats)
+	header := container.NewVBox(head, container.NewHBox(u.info, container.NewCenter(u.stale)),
+		container.NewGridWithColumns(len(cards), cards...), u.stats)
 
 	// tabella vulnerabilità + dettaglio
 	vsearch := widget.NewEntry()
-	vsearch.SetPlaceHolder("Cerca CVE, pacchetto, testo…")
+	vsearch.SetPlaceHolder("Cerca CVE, pacchetto, testo")
+	vsearch.ActionItem = widget.NewIcon(theme.SearchIcon())
 	vsearch.OnChanged = func(s string) { u.vquery = s; u.applyFilters() }
 	fix := widget.NewCheck("Solo con fix", func(b bool) { u.fixable = b; u.applyFilters() })
 	u.sortSel = widget.NewSelect(scan.SortModes, func(s string) { u.sortMode = s; u.applyFilters() })
 	u.sortSel.Selected = u.sortMode // senza callback: la tabella non esiste ancora
-	u.countLbl = widget.NewLabel("")
-	u.filterBar = container.NewBorder(nil, nil, nil,
-		container.NewHBox(fix, widget.NewLabel("Ordina:"), u.sortSel, u.countLbl), vsearch)
+	u.countLbl = caption("")
+	u.countLbl.Truncation = fyne.TextTruncateOff
+	u.vulnTools = container.NewHBox(container.NewGridWrap(fyne.NewSize(280, vsearch.MinSize().Height), vsearch),
+		fix, u.sortSel, container.NewCenter(u.countLbl))
 
 	u.table = widget.NewTableWithHeaders(
 		func() (int, int) { return len(u.rows), len(columns) },
 		func() fyne.CanvasObject {
 			l := widget.NewLabel("")
 			l.Truncation = fyne.TextTruncateEllipsis
-			return l
+			return container.NewStack(l, container.NewBorder(nil, nil, container.NewCenter(newPill()), nil))
 		},
 		u.updateCell)
 	u.table.ShowHeaderColumn = false
-	u.table.CreateHeader = func() fyne.CanvasObject { return widget.NewButton("", nil) }
+	u.table.CreateHeader = func() fyne.CanvasObject {
+		l := caption("")
+		l.TextStyle.Bold = true
+		return newTappable(l, nil)
+	}
 	u.table.UpdateHeader = func(id widget.TableCellID, o fyne.CanvasObject) {
-		b, c := o.(*widget.Button), columns[id.Col]
-		b.SetText(c.name)
-		b.Importance = widget.LowImportance
+		t, c := o.(*tappable), columns[id.Col]
+		l := t.obj.(*widget.Label)
+		l.Importance, t.onTap = widget.LowImportance, nil
+		text := c.name
 		if c.sort != "" {
-			b.OnTapped = func() { u.sortSel.SetSelected(c.sort) }
+			t.onTap = func() { u.sortSel.SetSelected(c.sort) }
 			if c.sort == u.sortMode {
-				b.SetText(c.name + " ▾")
+				text, l.Importance = c.name+" ↓", widget.HighImportance
 			}
 		}
+		l.SetText(text)
 	}
 	for i, c := range columns {
 		u.table.SetColumnWidth(i, c.w)
@@ -232,9 +346,10 @@ func (u *ui) build() fyne.CanvasObject {
 	}
 	u.detail = widget.NewRichTextFromMarkdown("")
 	u.detail.Wrapping = fyne.TextWrapWord
-	split := container.NewHSplit(u.table, container.NewVScroll(u.detail))
-	split.Offset = 0.68
-	vulnTab := container.NewBorder(u.filterBar, nil, nil, nil, split)
+	detailBg := canvas.NewRectangle(cardBg)
+	detailBg.CornerRadius = 12
+	split := container.NewHSplit(u.table, pad(0, 0, 8, 0, container.NewStack(detailBg, pad(6, 6, 8, 8, container.NewVScroll(u.detail)))))
+	split.Offset = 0.64
 
 	// piano di correzione
 	u.plan = widget.NewRichTextFromMarkdown("")
@@ -244,38 +359,69 @@ func (u *ui) build() fyne.CanvasObject {
 			u.setStatus("Piano di correzione copiato negli appunti")
 		}
 	})
-	planTab := container.NewBorder(container.NewHBox(u.copyBtn), nil, nil, nil, container.NewScroll(u.plan))
+	u.planTools = container.NewHBox(u.copyBtn)
+	planBg := canvas.NewRectangle(cardBg)
+	planBg.CornerRadius = 12
+	planPage := container.NewStack(planBg, pad(6, 6, 10, 10, container.NewScroll(u.plan)))
 
-	u.tabs = container.NewAppTabs(
-		container.NewTabItemWithIcon("Vulnerabilità", theme.WarningIcon(), vulnTab),
-		container.NewTabItemWithIcon("Piano di correzione", theme.ConfirmIcon(), planTab))
-	main := container.NewBorder(container.NewPadded(header), nil, nil, nil, u.tabs)
+	// controllo segmentato al posto delle schede
+	u.pages = []fyne.CanvasObject{split, planPage}
+	for i, n := range []string{"Vulnerabilità", "Piano di correzione"} {
+		i := i
+		u.segBtns = append(u.segBtns, widget.NewButton(n, func() { u.showTab(i) }))
+	}
+	segBg := canvas.NewRectangle(hex("#ffffff0f"))
+	segBg.CornerRadius = 8
+	seg := container.NewStack(segBg, pad(-2, -2, -2, -2, container.NewHBox(u.segBtns[0], u.segBtns[1])))
+	u.filterBar = container.NewHBox(seg, layout.NewSpacer(), u.vulnTools, u.planTools)
+	u.showTab(0)
+
+	main := pad(14, 6, 20, 20, container.NewBorder(
+		container.NewVBox(header, pad(8, 4, 0, 0, u.filterBar)), nil, nil, nil, container.NewStack(u.pages...)))
 
 	body := container.NewHSplit(sidebar, main)
 	body.Offset = 0.24
-	u.status = widget.NewLabel("Pronto")
-	return container.NewBorder(container.NewPadded(u.topBar), u.status, nil, nil, body)
+	u.status = caption("Pronto")
+	toolbar := container.NewVBox(pad(2, 2, 14, 10, u.topBar), widget.NewSeparator())
+	statusBar := container.NewVBox(widget.NewSeparator(), pad(-4, -4, 14, 14, u.status))
+	return container.NewBorder(toolbar, statusBar, nil, nil, body)
 }
 
-func (u *ui) badge(img string) (string, widget.Importance) {
+func (u *ui) showTab(i int) {
+	for j, b := range u.segBtns {
+		b.Importance = widget.LowImportance
+		u.pages[j].Hide()
+		if j == i {
+			b.Importance = widget.MediumImportance
+			u.pages[j].Show()
+		}
+		b.Refresh()
+	}
+	u.vulnTools.Hidden, u.planTools.Hidden = i != 0, i != 1
+	u.filterBar.Refresh()
+}
+
+func (u *ui) badge(img string) (string, color.NRGBA) {
 	st := u.sc.State(img)
 	switch {
 	case st.Scanning:
-		return "⟳ in corso", widget.WarningImportance
+		return "scansione…", sevRGBA["MEDIUM"]
 	case st.Err != nil || (st.Result != nil && st.Result.Info.Packages == 0):
-		return "!", widget.DangerImportance
+		return "errore", sevRGBA["HIGH"]
 	case st.Result == nil:
-		return "·", widget.LowImportance
+		return "", secondary
 	}
 	s := st.Result.Stats()
 	pre := ""
 	if st.Stale {
 		pre = "↻ "
 	}
-	if c, h := s.BySev["CRITICAL"], s.BySev["HIGH"]; c+h > 0 {
-		return fmt.Sprintf("%s%dC %dH", pre, c, h), widget.DangerImportance
+	for _, sev := range scan.Sevs { // colore della severità peggiore presente
+		if s.BySev[sev] > 0 {
+			return fmt.Sprintf("%s%d", pre, s.CVEs), sevRGBA[sev]
+		}
 	}
-	return pre + "✓", widget.SuccessImportance
+	return pre + "✓", hex("#30d158")
 }
 
 func (u *ui) setStatus(m string) { u.status.SetText(m) }
@@ -316,50 +462,51 @@ func (u *ui) poll() {
 }
 
 func (u *ui) showImage(st scan.State) {
-	u.title.SetText(u.sel)
-	u.stale.Hide()
+	short, dir := splitName(u.sel)
+	u.title.SetText(short)
+	u.path.SetText(dir)
+	setPill(u.stale, "", secondary)
 	u.scanBtn.Enable()
 	u.scanBtn.SetText("Scansiona")
 	u.exportBtn.Disable()
 	u.copyBtn.Disable()
 	switch {
 	case u.sel == "":
-		u.info.SetText("Nessuna immagine selezionata")
+		u.title.SetText("Nessuna immagine selezionata")
+		u.info.SetText("")
 	case st.Scanning:
-		u.info.SetText("⟳ " + st.Status)
+		setPill(u.stale, "in corso", sevRGBA["MEDIUM"])
+		u.info.SetText(st.Status)
 		u.scanBtn.Disable()
 		u.setStatus("Scansione di " + u.sel + ": " + st.Status)
 	case st.Err != nil:
-		u.info.SetText("Errore: " + st.Err.Error())
+		setPill(u.stale, "errore", sevRGBA["HIGH"])
+		u.info.SetText(st.Err.Error())
 	case st.Result == nil:
 		u.info.SetText("Non ancora scansionata: premi «Scansiona».")
 	default:
 		in := st.Result.Info
-		u.info.SetText(fmt.Sprintf("OS: %s    ecosystem: %s    pacchetti: %d    scansione: %s",
+		u.info.SetText(fmt.Sprintf("%s  ·  %s  ·  %d pacchetti  ·  scansionata %s",
 			in.OS, strings.Join(in.Ecosystems, ", "), in.Packages, in.Time))
 		u.scanBtn.SetText("Riscansiona")
 		u.exportBtn.Enable()
 		u.copyBtn.Enable()
 		if st.Stale {
-			u.stale.SetText("↻ L'immagine è stata ricostruita dopo questa scansione: i risultati potrebbero non essere aggiornati.")
-			u.stale.Show()
+			setPill(u.stale, "↻ immagine ricostruita: risultati da aggiornare", sevRGBA["MEDIUM"])
 		}
-		if !st.Scanning {
-			u.setStatus("Pronto")
-		}
+		u.setStatus("Pronto")
 	}
 	if st.Result != nil {
 		s := st.Result.Stats()
 		for _, sev := range scan.Sevs {
-			u.cardCount[sev].Text = fmt.Sprint(s.BySev[sev])
+			u.cardCount[sev].Text, u.cardCount[sev].Color = fmt.Sprint(s.BySev[sev]), hex("#f5f5f7")
 		}
-		u.stats.SetText(fmt.Sprintf("CVE: %d    con fix: %d    senza fix: %d    occorrenze per pacchetto: %d (il conteggio di Harbor/Trivy)",
+		u.stats.SetText(fmt.Sprintf("%d CVE  ·  %d con fix  ·  %d senza fix  ·  %d occorrenze per pacchetto (conteggio Harbor/Trivy)",
 			s.CVEs, s.Fixable, s.CVEs-s.Fixable, s.Occurrences))
-		lines := scan.FixPlan(st.Result)
-		u.plan.ParseMarkdown("```\n" + strings.Join(lines, "\n") + "\n```")
+		u.plan.ParseMarkdown("```\n" + strings.Join(scan.FixPlan(st.Result), "\n") + "\n```")
 	} else {
 		for _, sev := range scan.Sevs {
-			u.cardCount[sev].Text = "–"
+			u.cardCount[sev].Text, u.cardCount[sev].Color = "—", secondary
 		}
 		u.stats.SetText("")
 		u.plan.ParseMarkdown("")
@@ -372,9 +519,9 @@ func (u *ui) showImage(st scan.State) {
 
 func (u *ui) applyFilters() {
 	for s, bg := range u.cardBg {
-		bg.StrokeWidth = 0
+		bg.FillColor, bg.StrokeWidth = cardBg, 0
 		if u.sevOn[s] {
-			bg.StrokeWidth = 2
+			bg.FillColor, bg.StrokeColor, bg.StrokeWidth = alpha(sevRGBA[s], 0x2e), sevRGBA[s], 1.5
 		}
 		bg.Refresh()
 	}
@@ -406,36 +553,42 @@ func (u *ui) applyFilters() {
 }
 
 func (u *ui) updateCell(id widget.TableCellID, o fyne.CanvasObject) {
-	l := o.(*widget.Label)
+	c := o.(*fyne.Container)
+	l, pillBox := c.Objects[0].(*widget.Label), c.Objects[1].(*fyne.Container)
 	if id.Row >= len(u.rows) {
 		return
 	}
 	v := u.rows[id.Row]
 	l.Importance, l.TextStyle = widget.MediumImportance, fyne.TextStyle{}
+	l.Show()
+	pillBox.Hide()
 	switch id.Col {
 	case 0:
-		l.Text, l.Importance = "● "+v.Sev, sevImportance[v.Sev]
-		l.TextStyle.Bold = v.Sev == "CRITICAL"
+		l.Hide()
+		pillBox.Show()
+		setPill(pillBox.Objects[0].(*fyne.Container).Objects[0].(*fyne.Container), title(v.Sev), sevRGBA[v.Sev])
+		pillBox.Refresh()
+		return
 	case 1:
 		l.Text = ""
 		if v.Score > 0 {
 			l.Text = fmt.Sprintf("%.1f", v.Score)
 		}
 	case 2:
-		l.Text = v.ID
+		l.Text, l.TextStyle.Monospace = v.ID, true
 	case 3:
-		l.Text = strings.ToLower(strings.Split(v.Eco, ":")[0])
+		l.Text, l.Importance = strings.ToLower(strings.Split(v.Eco, ":")[0]), widget.LowImportance
 	case 4:
 		l.Text = v.Pkg
 	case 5:
-		l.Text = v.Ver
+		l.Text, l.Importance = v.Ver, widget.LowImportance
 	case 6:
-		l.Text = "-"
+		l.Text, l.Importance = "—", widget.LowImportance
 		if v.Fixed != "" {
 			l.Text, l.Importance = v.Fixed, widget.SuccessImportance
 		}
 	case 7:
-		l.Text = v.Summary
+		l.Text, l.Importance = v.Summary, widget.LowImportance
 	}
 	l.Refresh()
 }
