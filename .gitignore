@@ -1,0 +1,5 @@
+/cvescan
+/cvescan-gui
+cvescan-*.json
+cvescan-*-fix.txt
+__pycache__/
