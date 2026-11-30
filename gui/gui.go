@@ -175,6 +175,11 @@ type ui struct {
 	status, countLbl                        *widget.Label
 	stale                                   *fyne.Container
 	topBar, filterBar, vulnTools, planTools *fyne.Container
+	staleBox, infoRow                       *fyne.Container
+	empty, content                          *fyne.Container
+	emptyTitle, emptySub                    *widget.Label
+	progress                                *widget.ProgressBarInfinite
+	emptyBtn                                *widget.Button
 	segBtns                                 []*widget.Button
 	pages                                   []fyne.CanvasObject
 	cardCount                               map[string]*canvas.Text
@@ -238,14 +243,14 @@ func (u *ui) build() fyne.CanvasObject {
 		func() fyne.CanvasObject {
 			name := widget.NewLabel("")
 			name.Truncation = fyne.TextTruncateEllipsis
-			return container.NewBorder(nil, nil, nil, container.NewCenter(newPill()),
-				container.New(layout.NewCustomPaddedVBoxLayout(-14), name, caption("")))
+			return pad(0, 0, 0, 8, container.NewBorder(nil, nil, nil, container.NewCenter(newPill()),
+				container.New(layout.NewCustomPaddedVBoxLayout(-14), name, caption(""))))
 		},
 		func(id widget.ListItemID, o fyne.CanvasObject) {
 			if id >= len(u.images) {
 				return
 			}
-			c := o.(*fyne.Container)
+			c := o.(*fyne.Container).Objects[0].(*fyne.Container)
 			texts := c.Objects[0].(*fyne.Container)
 			short, dir := splitName(u.images[id])
 			texts.Objects[0].(*widget.Label).SetText(short)
@@ -269,8 +274,9 @@ func (u *ui) build() fyne.CanvasObject {
 	u.title = widget.NewLabel("")
 	u.title.SizeName, u.title.TextStyle.Bold, u.title.Truncation = theme.SizeNameHeadingText, true, fyne.TextTruncateEllipsis
 	u.path, u.info, u.stats = caption(""), caption(""), caption("")
-	u.info.Wrapping, u.info.Truncation = fyne.TextWrapWord, fyne.TextTruncateOff
 	u.stale = newPill()
+	u.staleBox = container.NewCenter(u.stale)
+	u.infoRow = container.NewBorder(nil, nil, u.staleBox, nil, u.info)
 	u.scanBtn = widget.NewButtonWithIcon("Scansiona", theme.SearchIcon(), func() { u.sc.Start(u.sel); u.poll() })
 	u.scanBtn.Importance = widget.HighImportance
 	u.exportBtn = widget.NewButtonWithIcon("Esporta", theme.DocumentSaveIcon(), u.export)
@@ -294,7 +300,7 @@ func (u *ui) build() fyne.CanvasObject {
 			pad(10, 10, 14, 14, container.NewVBox(container.NewHBox(container.NewCenter(dot), name), cnt))),
 			func() { u.sevOn[s] = !u.sevOn[s]; u.applyFilters() }))
 	}
-	header := container.NewVBox(head, container.NewHBox(u.info, container.NewCenter(u.stale)),
+	header := container.NewVBox(head, u.infoRow,
 		container.NewGridWithColumns(len(cards), cards...), u.stats)
 
 	// tabella vulnerabilità + dettaglio
@@ -376,8 +382,21 @@ func (u *ui) build() fyne.CanvasObject {
 	u.filterBar = container.NewHBox(seg, layout.NewSpacer(), u.vulnTools, u.planTools)
 	u.showTab(0)
 
+	// stato vuoto (non scansionata / in corso / errore) al posto della tabella
+	u.emptyTitle = widget.NewLabel("")
+	u.emptyTitle.SizeName, u.emptyTitle.TextStyle.Bold, u.emptyTitle.Alignment = theme.SizeNameSubHeadingText, true, fyne.TextAlignCenter
+	u.emptySub = caption("")
+	u.emptySub.Alignment, u.emptySub.Truncation = fyne.TextAlignCenter, fyne.TextTruncateOff
+	u.progress = widget.NewProgressBarInfinite()
+	u.progress.Stop()
+	u.emptyBtn = widget.NewButtonWithIcon("Scansiona ora", theme.SearchIcon(), func() { u.sc.Start(u.sel); u.poll() })
+	u.emptyBtn.Importance = widget.HighImportance
+	u.empty = container.NewCenter(container.NewVBox(u.emptyTitle, u.emptySub,
+		container.NewCenter(container.NewGridWrap(fyne.NewSize(280, 6), u.progress)), container.NewCenter(u.emptyBtn)))
+	u.content = container.NewStack(u.pages...)
+
 	main := pad(14, 6, 20, 20, container.NewBorder(
-		container.NewVBox(header, pad(8, 4, 0, 0, u.filterBar)), nil, nil, nil, container.NewStack(u.pages...)))
+		container.NewVBox(header, pad(8, 4, 0, 0, u.filterBar)), nil, nil, nil, container.NewStack(u.content, u.empty)))
 
 	body := container.NewHSplit(sidebar, main)
 	body.Offset = 0.24
@@ -399,6 +418,14 @@ func (u *ui) showTab(i int) {
 	}
 	u.vulnTools.Hidden, u.planTools.Hidden = i != 0, i != 1
 	u.filterBar.Refresh()
+}
+
+func (u *ui) setEmpty(title, sub string) {
+	u.emptyTitle.SetText(title)
+	u.emptySub.SetText(sub)
+	u.content.Hide()
+	u.empty.Show()
+	u.empty.Refresh()
 }
 
 func (u *ui) badge(img string) (string, color.NRGBA) {
@@ -470,21 +497,36 @@ func (u *ui) showImage(st scan.State) {
 	u.scanBtn.SetText("Scansiona")
 	u.exportBtn.Disable()
 	u.copyBtn.Disable()
+	u.progress.Stop()
+	u.progress.Hide()
+	u.emptyBtn.Show()
 	switch {
 	case u.sel == "":
 		u.title.SetText("Nessuna immagine selezionata")
 		u.info.SetText("")
+		u.setEmpty("Nessuna immagine", "Scegli un'immagine dall'elenco a sinistra.")
+		u.emptyBtn.Hide()
 	case st.Scanning:
-		setPill(u.stale, "in corso", sevRGBA["MEDIUM"])
-		u.info.SetText(st.Status)
+		setPill(u.stale, "Scansione in corso", sevRGBA["MEDIUM"])
+		u.info.SetText("")
 		u.scanBtn.Disable()
 		u.setStatus("Scansione di " + u.sel + ": " + st.Status)
+		u.setEmpty("Scansione in corso", st.Status)
+		u.emptyBtn.Hide()
+		u.progress.Show()
+		u.progress.Start()
 	case st.Err != nil:
-		setPill(u.stale, "errore", sevRGBA["HIGH"])
+		setPill(u.stale, "Errore", sevRGBA["HIGH"])
 		u.info.SetText(st.Err.Error())
+		u.setEmpty("Scansione non riuscita", st.Err.Error())
+		u.emptyBtn.SetText("Riprova")
 	case st.Result == nil:
-		u.info.SetText("Non ancora scansionata: premi «Scansiona».")
+		u.info.SetText("Mai scansionata")
+		u.setEmpty("Immagine non ancora analizzata", "Estrae i pacchetti dall'immagine e li confronta con il database OSV.")
+		u.emptyBtn.SetText("Scansiona ora")
 	default:
+		u.empty.Hide()
+		u.content.Show()
 		in := st.Result.Info
 		u.info.SetText(fmt.Sprintf("%s  ·  %s  ·  %d pacchetti  ·  scansionata %s",
 			in.OS, strings.Join(in.Ecosystems, ", "), in.Packages, in.Time))
@@ -496,6 +538,8 @@ func (u *ui) showImage(st scan.State) {
 		}
 		u.setStatus("Pronto")
 	}
+	u.staleBox.Hidden = u.stale.Hidden
+	u.infoRow.Refresh() // il badge cambia larghezza: ricalcola il layout della riga
 	if st.Result != nil {
 		s := st.Result.Stats()
 		for _, sev := range scan.Sevs {

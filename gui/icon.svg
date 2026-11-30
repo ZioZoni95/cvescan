@@ -1,12 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
-  <!-- solo riempimenti pieni: il rasterizzatore SVG di Fyne sbaglia contorni e sfumature a piccole dimensioni -->
-  <rect x="8" y="8" width="240" height="240" rx="56" fill="#1c1c1e"/>
-  <path d="M128 30 L208 60 L208 124 C208 176 174 210 128 228 C82 210 48 176 48 124 L48 60 Z" fill="#0a84ff"/>
-  <path d="M128 50 L190 73 L190 124 C190 164 164 192 128 208 C92 192 66 164 66 124 L66 73 Z" fill="#0b1a33"/>
-  <path d="M149 139 L159 129 L186 156 L176 166 Z" fill="#f5f5f7"/>
-  <circle cx="120" cy="112" r="42" fill="#f5f5f7"/>
-  <circle cx="120" cy="112" r="32" fill="#0b1a33"/>
-  <rect x="100" y="96" width="40" height="8" rx="4" fill="#bf5af2"/>
-  <rect x="100" y="109" width="31" height="8" rx="4" fill="#ff453a"/>
-  <rect x="100" y="122" width="22" height="8" rx="4" fill="#ff9f0a"/>
+  <!-- solo path pieni (niente stroke né rx): il rasterizzatore SVG di Fyne sbaglia i contorni a piccole dimensioni -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3d6bff"/>
+      <stop offset="1" stop-color="#1b2a8f"/>
+    </linearGradient>
+  </defs>
+  <path d="M70 12 H186 C224 12 244 32 244 70 V186 C244 224 224 244 186 244 H70 C32 244 12 224 12 186 V70 C12 32 32 12 70 12 Z" fill="url(#bg)"/>
+  <!-- container isometrico -->
+  <path d="M128 58 L196 96 L128 134 L60 96 Z" fill="#ffffff"/>
+  <path d="M60 96 L128 134 L128 210 L60 172 Z" fill="#c9d4ff"/>
+  <path d="M196 96 L128 134 L128 210 L196 172 Z" fill="#8fa3f7"/>
+  <!-- nervature laterali -->
+  <path d="M82 118 L90 122.5 L90 182.5 L82 178 Z" fill="#aebdff"/>
+  <path d="M104 130.5 L112 135 L112 195 L104 190.5 Z" fill="#aebdff"/>
+  <path d="M174 118 L166 122.5 L166 182.5 L174 178 Z" fill="#7186e6"/>
+  <path d="M152 130.5 L144 135 L144 195 L152 190.5 Z" fill="#7186e6"/>
+  <!-- fascio di scansione -->
+  <rect x="36" y="138" width="184" height="22" rx="11" fill="#34f5b0" fill-opacity="0.28"/>
+  <rect x="36" y="145" width="184" height="8" rx="4" fill="#34f5b0"/>
 </svg>

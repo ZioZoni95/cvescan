@@ -67,5 +67,9 @@ func TestIcon(t *testing.T) {
 		f, _ := os.Create(p + ".icon.png")
 		defer f.Close()
 		png.Encode(f, out)
+		w.Resize(fyne.NewSize(32, 32)) // anche a dimensione da barra/taskbar
+		f2, _ := os.Create(p + ".icon32.png")
+		defer f2.Close()
+		png.Encode(f2, w.Canvas().Capture())
 	}
 }
