@@ -70,25 +70,33 @@ func moduleName(gomod string) string {
 	return ""
 }
 
-// findProjects cerca, fino a 6 livelli, cartelle con Dockerfile o go.mod chiamate come l'immagine (nome esatto).
-func findProjects(root, image string) []string {
-	name := path.Base(Repo(image))
-	found := map[string]time.Time{}
+// walkFiles visita i file sotto root fino a 6 livelli, saltando cartelle nascoste, dipendenze e cache.
+func walkFiles(root string, visit func(string, fs.DirEntry)) {
 	filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil // cartelle non leggibili: si saltano
 		}
-		rel, _ := filepath.Rel(root, p)
-		if d.IsDir() {
-			// go/pkg è la cache dei moduli: copie di terzi, non progetti tuoi
-			if rel != "." && (strings.HasPrefix(d.Name(), ".") || d.Name() == "node_modules" || d.Name() == "vendor" ||
-				rel == filepath.Join("go", "pkg") || strings.Count(rel, string(filepath.Separator)) >= 6) {
-				return filepath.SkipDir
-			}
+		if !d.IsDir() {
+			visit(p, d)
 			return nil
 		}
+		rel, _ := filepath.Rel(root, p)
+		// go/pkg è la cache dei moduli: copie di terzi, non progetti tuoi
+		if rel != "." && (strings.HasPrefix(d.Name(), ".") || d.Name() == "node_modules" || d.Name() == "vendor" ||
+			rel == filepath.Join("go", "pkg") || strings.Count(rel, string(filepath.Separator)) >= 6) {
+			return filepath.SkipDir
+		}
+		return nil
+	})
+}
+
+// findProjects cerca cartelle con Dockerfile o go.mod chiamate come l'immagine (nome esatto).
+func findProjects(root, image string) []string {
+	name := path.Base(Repo(image))
+	found := map[string]time.Time{}
+	walkFiles(root, func(p string, d fs.DirEntry) {
 		if d.Name() != "Dockerfile" && d.Name() != "go.mod" {
-			return nil
+			return
 		}
 		dir := filepath.Dir(p)
 		if sameName(filepath.Base(dir), name) || (d.Name() == "go.mod" && sameName(moduleName(p), name)) {
@@ -96,7 +104,6 @@ func findProjects(root, image string) []string {
 				found[dir] = i.ModTime()
 			}
 		}
-		return nil
 	})
 	out := make([]string, 0, len(found))
 	for dir := range found {

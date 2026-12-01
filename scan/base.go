@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -64,28 +63,17 @@ func usesImage(ref, image string) bool {
 	return v == w || strings.HasPrefix(v, w+".")
 }
 
-// findUses scorre i Dockerfile sotto root (stessi limiti di findProjects).
+// findUses scorre i Dockerfile sotto root.
 func findUses(root, image string) []BaseUse {
 	out := []BaseUse{}
-	filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		rel, _ := filepath.Rel(root, p)
-		if d.IsDir() {
-			if rel != "." && (strings.HasPrefix(d.Name(), ".") || d.Name() == "node_modules" || d.Name() == "vendor" ||
-				rel == filepath.Join("go", "pkg") || strings.Count(rel, string(filepath.Separator)) >= 6) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
+	walkFiles(root, func(p string, d fs.DirEntry) {
 		n := d.Name()
 		if !d.Type().IsRegular() || !(n == "Dockerfile" || strings.HasPrefix(n, "Dockerfile.") || strings.HasSuffix(n, ".Dockerfile")) {
-			return nil
+			return
 		}
 		b, err := os.ReadFile(p)
 		if err != nil {
-			return nil
+			return
 		}
 		for i, l := range strings.Split(string(b), "\n") {
 			if m := fromLine.FindStringSubmatch(l); m != nil && usesImage(m[1], image) {
@@ -93,7 +81,6 @@ func findUses(root, image string) []BaseUse {
 				out = append(out, BaseUse{File: p, Line: i, Ref: m[1], Tag: tag, Suggest: tag})
 			}
 		}
-		return nil
 	})
 	return out
 }

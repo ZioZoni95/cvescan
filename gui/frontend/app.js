@@ -697,6 +697,7 @@ async function loadNews(refresh) {
   } catch (e) {
     S.nbusy = false;
     toast(String(e), true);
+    if (refresh) setNews(await A().Bulletins(false)); // un primo scaricamento parziale è comunque in cache
     if (S.view === 'news') renderNews();
   }
 }
@@ -825,5 +826,5 @@ async function poll() {
   poll();
   loadNews(false); // bollettini salvati; se vecchi li riscarica in sottofondo
   setInterval(poll, 1000);
-  setInterval(() => loadNews(true), 30 * 60 * 1000);
+  setInterval(() => { if (S.news?.botDir) loadNews(true); }, 30 * 60 * 1000);
 })();

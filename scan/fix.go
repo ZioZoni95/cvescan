@@ -76,6 +76,17 @@ func upgradeCmd(pm string, pkgs []string) string {
 
 const mark = "# cvescan: fix CVE"
 
+var markedRun = regexp.MustCompile(`(?:--only-upgrade|apk upgrade --no-cache) ([^&]+)`)
+
+// markedPkgs legge i pacchetti da una riga scritta da upgradeCmd.
+func markedPkgs(line string) []string {
+	m := markedRun.FindStringSubmatch(line)
+	if m == nil {
+		return nil
+	}
+	return slices.DeleteFunc(strings.Fields(m[1]), func(p string) bool { return !safePkg.MatchString(p) })
+}
+
 var goFrom = regexp.MustCompile(`(?im)^(\s*FROM\s+(?:--platform=\S+\s+)?(?:[\w.:-]+/)*golang:)(\d+(?:\.\d+){0,2})`)
 
 // fixDockerfile alza FROM golang:X e aggiunge l'upgrade dei pacchetti allo stage finale.
@@ -101,17 +112,25 @@ func fixDockerfile(src string, u upgrades, pm string) (string, []string) {
 	if len(u.pkgs) == 0 {
 		return src, notes
 	}
-	run := upgradeCmd(pm, u.pkgs)
-	if run == "" {
+	if upgradeCmd(pm, u.pkgs) == "" {
 		return src, append(notes, "Immagine senza package manager (distroless): i pacchetti OS si correggono con la base aggiornata (build --pull).")
 	}
 	lines := strings.Split(src, "\n")
-	for i := 0; i < len(lines)-1; i++ { // toglie il blocco di una correzione precedente
-		if lines[i] == mark {
+	// toglie il blocco precedente ma ne conserva i pacchetti: la nuova scansione non li elenca più
+	pkgs := map[string]bool{}
+	for _, p := range u.pkgs {
+		pkgs[p] = true
+	}
+	for i := 0; i < len(lines)-1; i++ {
+		if strings.TrimSpace(lines[i]) == mark {
+			for _, p := range markedPkgs(lines[i+1]) {
+				pkgs[p] = true
+			}
 			lines = slices.Delete(lines, i, i+2)
 			i--
 		}
 	}
+	run := upgradeCmd(pm, sortedKeys(pkgs))
 	for i := len(lines) - 1; i >= 0; i-- {
 		if strings.HasPrefix(strings.ToUpper(strings.TrimSpace(lines[i])), "FROM ") {
 			return strings.Join(slices.Insert(lines, i+1, mark, run), "\n"), notes

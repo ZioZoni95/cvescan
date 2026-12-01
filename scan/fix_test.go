@@ -54,6 +54,13 @@ func TestFixDockerfile(t *testing.T) {
 	if again, _ := fixDockerfile(got, u, "apt"); again != want {
 		t.Fatalf("non idempotente: %q", again)
 	}
+	for _, pm := range []string{"apt", "apk"} {
+		first, _ := fixDockerfile("FROM x\n", upgrades{pkgs: []string{"openssl"}}, pm)
+		second, _ := fixDockerfile(first, upgrades{pkgs: []string{"zlib"}}, pm)
+		if !strings.Contains(second, upgradeCmd(pm, []string{"openssl", "zlib"})) || strings.Count(second, mark) != 1 {
+			t.Fatalf("la seconda correzione perde la prima: %q", second)
+		}
+	}
 	if got, _ := fixDockerfile("FROM golang:1.26\n", upgrades{std: "1.26.11"}, ""); got != "FROM golang:1.26\n" {
 		t.Fatal("un tag parziale non va toccato:", got)
 	}
@@ -119,5 +126,19 @@ func TestCompare(t *testing.T) {
 	d := Compare(before, after)
 	if len(d.Fixed) != 1 || len(d.New) != 1 || d.FixableBefore != 1 || d.FixableAfter != 0 || d.NewFixable != 0 || d.NewByPkg["linux"] != 1 {
 		t.Fatalf("%+v", d)
+	}
+}
+
+func TestAcceptEverywhere(t *testing.T) {
+	alpine := Vuln{ID: "ALPINE-CVE-2026-1", Aliases: []string{"CVE-2026-1"}}
+	all := Ignore{ID: "DEBIAN-CVE-2026-1"}
+	if !all.matches("a:1", alpine, "2026-01-01") {
+		t.Fatal("stessa CVE su un'altra distribuzione")
+	}
+	if all.matches("a:1", Vuln{ID: "ALPINE-CVE-2026-10"}, "2026-01-01") {
+		t.Fatal("CVE diversa")
+	}
+	if (Ignore{ID: "DEBIAN-CVE-2026-1", Repo: "b"}).matches("a:1", alpine, "2026-01-01") {
+		t.Fatal("limitata a un altro repository")
 	}
 }

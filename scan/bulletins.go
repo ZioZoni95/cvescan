@@ -74,9 +74,7 @@ for i in collect([guard(f) for f in fetchers]):
         "url": i.url, "date": i.published.strftime("%Y-%m-%d") if i.published else "", "sev": sev,
         "score": i.cvss or 0, "section": section, "impact": i.impact, "poc": i.poc,
         "cves": i.cves or [i.cve_id], "products": [{"name": n, "affected": a, "fixed": f} for n, a, f in i.products]})
-if not out and len(failed) == len(fetchers):
-    sys.exit("fonti non raggiungibili: " + "; ".join(failed))
-json.dump(out, sys.stdout)
+json.dump({"items": out, "failed": failed}, sys.stdout)
 `
 
 func botDirFile() (string, error) {
@@ -155,11 +153,29 @@ func (s *Scanner) FetchBulletins() error {
 		lines := strings.Split(strings.TrimSpace(errb.String()), "\n")
 		return fmt.Errorf("cve_bot: %v: %s", err, lines[len(lines)-1])
 	}
-	var items []Bulletin
-	if err := json.Unmarshal(out.Bytes(), &items); err != nil {
+	var res struct {
+		Items  []Bulletin `json:"items"`
+		Failed []string   `json:"failed"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &res); err != nil {
 		return fmt.Errorf("cve_bot: risposta non valida: %w", err)
 	}
-	return os.WriteFile(s.feedPath(), out.Bytes(), 0o644)
+	if len(res.Failed) > 0 {
+		if _, err := os.Stat(s.feedPath()); err == nil {
+			return fmt.Errorf("fonte non raggiungibile, tengo i bollettini precedenti: %s", strings.Join(res.Failed, "; "))
+		}
+	}
+	b, err := json.Marshal(res.Items)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(s.feedPath(), b, 0o644); err != nil {
+		return err
+	}
+	if len(res.Failed) > 0 {
+		return fmt.Errorf("fonte non raggiungibile, elenco parziale: %s", strings.Join(res.Failed, "; "))
+	}
+	return nil
 }
 
 var cveID = regexp.MustCompile(`CVE-\d{4}-\d+`)

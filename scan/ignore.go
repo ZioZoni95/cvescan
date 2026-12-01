@@ -51,8 +51,15 @@ func loadIgnores() ([]Ignore, error) {
 }
 
 func (i Ignore) matches(image string, v Vuln, today string) bool {
-	return (i.Repo == "" || i.Repo == Repo(image)) && (i.Until == "" || i.Until >= today) &&
-		(i.ID == v.ID || slices.Contains(v.Aliases, i.ID))
+	if (i.Repo != "" && i.Repo != Repo(image)) || (i.Until != "" && i.Until < today) {
+		return false
+	}
+	if i.ID == v.ID || slices.Contains(v.Aliases, i.ID) {
+		return true
+	}
+	// "tutte le immagini": DEBIAN-CVE-x, ALPINE-CVE-x e CVE-x sono la stessa vulnerabilità
+	cve := cveID.FindString(i.ID)
+	return i.Repo == "" && cve != "" && (cveID.FindString(v.ID) == cve || slices.Contains(v.Aliases, cve))
 }
 
 // applyIgnores restituisce r, o una copia con Ignored valorizzato se almeno una riga è accettata.
