@@ -162,6 +162,7 @@ async function showDetail(name) {
   renderTop();
   await loadDetail();
   renderFix();
+  if (S.fix.image === name) document.querySelector('.tabs [data-tab="plan"]').click();
 }
 
 async function loadDetail() {
@@ -435,18 +436,19 @@ const STEPS = {
   apply: [['Scrivo le modifiche nei tuoi file', /./]],
   rebuild: [['Scrivo le modifiche nei tuoi file', /^$/], ['Ricostruisco l\'immagine', /^\$ docker build/], ['Scansiono la nuova immagine', /^Estraggo/], ['Confronto prima e dopo', /interrogo OSV|vulnerabilità, scarico/]],
 };
-const elapsed = (t) => { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`; };
+const elapsed = (t, end = Date.now()) => { const s = Math.round((end - t) / 1000); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`; };
 
 function deltaHtml(d) {
   const pkgs = Object.entries(d.newByPkg).sort((a, b) => b[1] - a[1]);
   const box = (a, b, label) => `<div class="delta"><span>${a}<small>${label} prima</small></span><b>→</b><span>${b}<small>${label} dopo</small></span></div>`;
-  return `<div>Ho creato <b class="mono">${esc(d.image)}</b> e l'ho riscansionata. L'immagine originale non è cambiata.</div>
-    <div class="deltas">${box(d.fixableBefore, d.fixableAfter, 'CVE correggibili')}${box(d.before, d.after, 'CVE totali')}</div>
+  return `<div class="deltas">${box(d.fixableBefore, d.fixableAfter, 'CVE correggibili')}${box(d.before, d.after, 'CVE totali')}</div>
     <div><b class="c-ok">${d.fixed.length}</b> CVE risolte${d.fixableAfter ? `. Ne restano ${d.fixableAfter} correggibili (aprile la nuova immagine per vedere quali)` : ', non resta nulla di correggibile'}.</div>
     ${d.new.length ? `<div class="banner">${d.new.length} CVE compaiono solo con le versioni nuove: ${pkgs.slice(0, 4).map(([p, n]) => `${n} in ${esc(p)}`).join(', ')}${pkgs.length > 4 ? ', …' : ''}.
       ${d.newFixable ? `${d.newFixable} hanno già una correzione.` : 'Nessuna ha ancora una correzione.'}${d.newByPkg.linux ? ' «linux» sono gli header del kernel usati per compilare, non un kernel in esecuzione.' : ''}</div>
       <details><summary>Elenco delle CVE nuove</summary><div class="idlist mono">${d.new.map(esc).join(', ')}</div></details>` : ''}
-    <div><button class="btn primary" data-act="open" data-img="${esc(d.image)}">Apri la nuova immagine</button></div>`;
+    <div class="dirrow"><button class="btn primary" data-act="open" data-img="${esc(d.image)}">Apri la nuova immagine</button>
+      <button class="btn" data-act="copyrun" data-img="${esc(d.image)}">Copia il comando per provarla</button></div>
+    <div class="muted">È solo sul tuo PC: cvescan non la invia a nessun registry. L'originale non è cambiata.</div>`;
 }
 
 // stato della correzione in S.fix: sopravvive ai ridisegni, vale solo per l'immagine che l'ha avviata
@@ -477,8 +479,12 @@ function renderFix() {
   }
   if (mine && f.done && !f.busy) {
     const { applied, delta } = f.done;
-    h += `<div class="card outcard"><h3>Fatto</h3>${applied.length ? `<div>File modificati: <span class="mono">${applied.map(esc).join(', ')}</span> (controllali con <span class="mono">git diff</span>)</div>` : ''}
-      ${delta ? deltaHtml(delta) : ''}</div>`;
+    const files = applied.length ? `<div>File modificati: <span class="mono">${applied.map(esc).join(', ')}</span> (controllali con <span class="mono">git diff</span>; nessun commit fatto)</div>` : '';
+    const title = delta ? 'Finito: la nuova immagine è pronta' : 'Finito: ho modificato i tuoi file';
+    h += `<div class="card outcard success"><div class="donehead"><span class="check">✓</span><div><h2>${title}</h2>
+        <div class="muted">${delta ? 'Creata, scansionata e confrontata' : 'Nessuna immagine ricostruita'} in ${elapsed(f.start, f.end)}</div></div></div>
+      ${delta ? `<div class="newimg"><span class="muted">Nuova immagine</span><b class="mono">${esc(delta.image)}</b></div>` : ''}
+      ${files}${delta ? deltaHtml(delta) : ''}</div>`;
   }
   if (mine && f.log.length) h += `<details class="card manual" id="logbox" ${f.showlog ? 'open' : ''}><summary>Dettagli tecnici (comandi eseguiti)</summary><pre>${esc(f.log.join('\n'))}</pre></details>`;
   $('fixout').innerHTML = h;
@@ -499,8 +505,10 @@ async function runFix(kind, field, fn, ...args) {
     if (field === 'done') f.preview = null;
   }
   f.busy = false;
+  f.end = Date.now();
   renderFix();
-  toast(f.error ? 'Operazione non riuscita' : field === 'preview' ? 'Anteprima pronta: nessun file modificato' : 'Fatto', !!f.error);
+  if (S.sel === f.image) $('fixout').scrollIntoView({ block: 'start' });
+  toast(f.error ? 'Operazione non riuscita' : field === 'preview' ? 'Anteprima pronta: nessun file modificato' : f.done.delta ? `Finito: creata ${f.done.delta.image}` : 'Finito: file modificati', !!f.error);
   S.dashSig = '';
   poll();
 }
@@ -532,6 +540,9 @@ $('fixout').addEventListener('click', (e) => {
   if (b?.dataset.act === 'apply') runFix('apply', 'done', 'ApplyFix', S.sel, false);
   if (b?.dataset.act === 'rebuild') runFix('rebuild', 'done', 'ApplyFix', S.sel, true);
   if (b?.dataset.act === 'open') showDetail(b.dataset.img);
+  if (b?.dataset.act === 'copyrun') {
+    window.runtime.ClipboardSetText(`docker run --rm -it ${b.dataset.img}`).then(() => toast('Comando copiato negli appunti'));
+  }
 });
 
 /* ---------- bollettini del cve_bot ---------- */

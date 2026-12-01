@@ -328,3 +328,9 @@ summary .add { color: var(--ok); } summary .del { color: var(--critical); }
 .deltas { display: flex; gap: 56px; flex-wrap: wrap; }
 .c-ok { color: var(--ok); }
 .idlist { margin-top: 8px; max-height: 180px; overflow: auto; color: var(--muted); line-height: 1.7; }
+.outcard.success { border: 2px solid var(--ok); background: color-mix(in srgb, var(--ok) 7%, var(--panel)); gap: 14px; }
+.donehead { display: flex; align-items: center; gap: 14px; }
+.donehead h2 { margin: 0; font-size: 19px; }
+.check { width: 40px; height: 40px; flex: none; border-radius: 50%; background: var(--ok); color: var(--panel); display: grid; place-items: center; font-size: 22px; font-weight: 700; }
+.newimg { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border-radius: 8px; background: var(--panel); border: 1px solid var(--border); }
+.newimg b { font-size: 15px; overflow-wrap: anywhere; }
