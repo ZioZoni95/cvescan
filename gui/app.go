@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"sync"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -32,6 +33,10 @@ var iconPNG []byte
 type App struct {
 	ctx context.Context
 	sc  *scan.Scanner
+
+	job          sync.Mutex // una correzione alla volta; protegge preview
+	preview      *scan.FixPreview
+	previewImage string
 }
 
 // Row è il riepilogo di un'immagine per la dashboard.
@@ -65,6 +70,9 @@ type Detail struct {
 	Vulns       []scan.Vuln `json:"vulns"`
 	Plan        []string    `json:"plan"`
 	Occurrences int         `json:"occurrences"`
+	ImageRepo   string      `json:"imageRepo"`
+	PatchTag    string      `json:"patchTag"`
+	FixTag      string      `json:"fixTag"`
 }
 
 func (a *App) row(img string) Row {
@@ -101,7 +109,8 @@ func (a *App) Overview() Overview {
 }
 
 func (a *App) Image(name string) Detail {
-	d := Detail{Row: a.row(name), Vulns: []scan.Vuln{}, Plan: []string{}}
+	d := Detail{Row: a.row(name), Vulns: []scan.Vuln{}, Plan: []string{},
+		ImageRepo: scan.Repo(name), PatchTag: scan.FixedTag(name, "patched"), FixTag: scan.FixedTag(name, "cvefix")}
 	if r := a.sc.State(name).Result; r != nil {
 		d.Info, d.Vulns, d.Plan, d.Occurrences = r.Info, r.Vulns, scan.FixPlan(r), r.Stats().Occurrences
 	}

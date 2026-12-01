@@ -9,7 +9,7 @@ const S = {
   view: 'dash', ov: null, dashSig: '',
   iq: '', ifilter: 'all', isort: { k: 'risk', asc: false },
   sel: '', detail: null, detSig: '',
-  sevf: '', fixonly: false, vq: '', tab: 'vulns', vsort: { k: 'sev', asc: false }, rows: [], open: -1,
+  sevf: '', fixonly: false, showacc: false, fix: {}, vq: '', tab: 'vulns', vsort: { k: 'sev', asc: false }, rows: [], open: -1,
 };
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -152,11 +152,13 @@ function showDash() {
 }
 
 async function showDetail(name) {
-  S.view = 'detail'; S.sel = name; S.detSig = ''; S.sevf = ''; S.vq = ''; S.fixonly = false; S.open = -1;
-  $('vq').value = ''; $('fixonly').checked = false;
+  S.view = 'detail'; S.sel = name; S.detSig = ''; S.sevf = ''; S.vq = ''; S.fixonly = false; S.showacc = false; S.open = -1;
+  $('vq').value = ''; $('fixonly').checked = false; $('showacc').checked = false;
+  $('fixdir').value = localStorage.getItem('dir:' + name) || '';
   $('dash').hidden = true; $('detail').hidden = false;
   renderTop();
   await loadDetail();
+  renderFix();
 }
 
 async function loadDetail() {
@@ -181,6 +183,7 @@ function renderDetail() {
     chip('Pacchetti', d.info.packages), chip('CVE', d.cves), chip('Con fix', d.fixable),
     `<span class="chip" title="Occorrenze per pacchetto binario: è il numero mostrato da Harbor/Trivy">Occorrenze <b>${d.occurrences}</b></span>`,
     chip('Scansione', rel(d.time)),
+    d.vulns.some((v) => v.ignored) ? chip('Accettate', new Set(d.vulns.filter((v) => v.ignored).map((v) => v.id)).size) : '',
   ].join('') : '';
 
   const empty = $('dempty');
@@ -199,6 +202,7 @@ function renderDetail() {
   }
 
   $('plan').innerHTML = d.plan.map((l) => (l.startsWith('#') ? `<span class="cm">${esc(l)}</span>` : esc(l))).join('\n');
+  $('patchtag').textContent = d.patchTag;
   $('plansum').textContent = `${d.fixable} CVE correggibili su ${d.cves}`;
   renderVulns();
 }
@@ -212,13 +216,16 @@ const VSORT = {
 
 function renderVulns() {
   const d = S.detail;
+  const accepted = d.vulns.filter((v) => v.ignored).length;
+  const base = d.vulns.filter((v) => S.showacc || !v.ignored);
+  $('acccount').textContent = accepted;
   const counts = {};
-  for (const v of d.vulns) counts[v.sev] = (counts[v.sev] || 0) + 1;
-  $('sevf').innerHTML = `<button data-s="" class="${S.sevf === '' ? 'on' : ''}">Tutte <span class="n">${d.vulns.length}</span></button>` +
+  for (const v of base) counts[v.sev] = (counts[v.sev] || 0) + 1;
+  $('sevf').innerHTML = `<button data-s="" class="${S.sevf === '' ? 'on' : ''}">Tutte <span class="n">${base.length}</span></button>` +
     SEVS.map((s) => `<button data-s="${s}" class="${S.sevf === s ? 'on' : ''} ${counts[s] ? '' : 'zero'}"><span class="dot b-${s}"></span>${SEVLBL[s]} <span class="n">${counts[s] || 0}</span></button>`).join('');
 
   const q = S.vq.toLowerCase();
-  S.rows = d.vulns.filter((v) => (!S.sevf || v.sev === S.sevf) && (!S.fixonly || v.fixed) &&
+  S.rows = base.filter((v) => (!S.sevf || v.sev === S.sevf) && (!S.fixonly || v.fixed) &&
     (!q || [v.id, v.pkg, v.summary, ...(v.aliases || [])].join(' ').toLowerCase().includes(q)));
   const cmp = VSORT[S.vsort.k];
   S.rows.sort((a, b) => (S.vsort.asc ? cmp(a, b) : -cmp(a, b)) || a.id.localeCompare(b.id));
@@ -232,7 +239,7 @@ function renderVulns() {
     <col style="width:70px"><col></colgroup><thead><tr>${th('sev', 'Severità')}${th('id', 'ID')}${th('pkg', 'Pacchetto')}
     <th>Installata</th><th>Fix</th>${th('cvss', 'CVSS', 'num')}<th>Descrizione</th></tr></thead><tbody>`;
   S.rows.forEach((v, i) => {
-    h += `<tr data-i="${i}" class="${i === S.open ? 'sel' : ''}"><td><span class="sev-badge sev-${v.sev}">${SEVLBL[v.sev]}</span></td>
+    h += `<tr data-i="${i}" class="${i === S.open ? 'sel' : ''} ${v.ignored ? 'acc' : ''}"><td><span class="sev-badge sev-${v.sev}">${SEVLBL[v.sev]}</span></td>
       <td class="mono">${esc(v.id)}</td><td title="${esc(v.pkg)}">${esc(v.pkg)}</td><td class="ver" title="${esc(v.ver)}">${esc(v.ver)}</td>
       <td>${v.fixed ? `<span class="fixed">${esc(v.fixed)}</span>` : '<span class="n0">nessuno</span>'}</td>
       <td class="num">${v.score ? v.score.toFixed(1) : '<span class="n0">–</span>'}</td><td class="muted" title="${esc(v.summary)}">${esc(v.summary)}</td></tr>`;
@@ -259,6 +266,7 @@ $('sevf').addEventListener('click', (e) => {
   if (b) { S.sevf = b.dataset.s; closeDrawer(); renderVulns(); }
 });
 $('fixonly').addEventListener('change', (e) => { S.fixonly = e.target.checked; closeDrawer(); renderVulns(); });
+$('showacc').addEventListener('change', (e) => { S.showacc = e.target.checked; closeDrawer(); renderVulns(); });
 $('vq').addEventListener('input', (e) => { S.vq = e.target.value; closeDrawer(); renderVulns(); });
 document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => {
   S.tab = b.dataset.tab;
@@ -290,6 +298,14 @@ function openDrawer(i) {
         <dt>Fix</dt><dd>${v.fixed ? `<span class="fixed">${esc(v.fixed)}</span>` : '<span class="muted">nessuna versione corretta disponibile</span>'}</dd>
         ${(v.aliases || []).length ? `<dt>Alias</dt><dd class="tags">${v.aliases.map((a) => `<span>${esc(a)}</span>`).join('')}</dd>` : ''}
       </dl>
+      <div><h3>${v.ignored ? 'Accettata' : 'Accetta il rischio'}</h3>${v.ignored ? `<div class="accept">
+          <div class="desc">${esc(v.ignored.reason)}</div>
+          <div class="muted">${v.ignored.repo ? esc(v.ignored.repo) : 'tutte le immagini'} · dal ${esc(v.ignored.added)}${v.ignored.until ? ` · scade il ${esc(v.ignored.until)}` : ' · senza scadenza'}</div>
+          <button class="btn" data-act="unaccept">Ripristina</button></div>` : `<div class="accept">
+          <textarea class="field" id="reason" placeholder="Motivo (obbligatorio): perché non ti riguarda o la accetti" aria-label="Motivo"></textarea>
+          <label class="muted">Scadenza (facoltativa) <input type="date" class="field" id="until"></label>
+          <label class="muted"><input type="checkbox" id="everywhere"> Vale per tutte le immagini, non solo ${esc(S.detail.imageRepo)}</label>
+          <button class="btn" data-act="accept">Accetta</button></div>`}</div>
       ${v.summary && v.details && !norm(v.details).startsWith(norm(v.summary).slice(0, 80)) ? `<div><h3>Sintesi</h3><div class="desc">${esc(v.summary)}</div></div>` : ''}
       <div><h3>Descrizione</h3><div class="desc">${esc(text)}</div></div>
       <div><h3>Trovato in</h3><ul class="where">${(v.where || []).map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>
@@ -308,10 +324,87 @@ function closeDrawer() {
 
 $('drawer').addEventListener('click', (e) => {
   if (e.target.closest('[data-act="close"]')) return closeDrawer();
+  const v = S.rows[S.open];
+  if (e.target.closest('[data-act="accept"]')) {
+    return changeAccept('Accept', v.id, S.sel, $('reason').value, $('until').value, $('everywhere').checked);
+  }
+  if (e.target.closest('[data-act="unaccept"]')) return changeAccept('Unaccept', v.ignored.id, v.ignored.repo || '');
   const a = e.target.closest('a[data-url]');
   if (a) A().OpenURL(a.dataset.url);
 });
 $('scrim').addEventListener('click', closeDrawer);
+
+async function changeAccept(fn, ...args) {
+  await call(fn, ...args);
+  closeDrawer();
+  await loadDetail();
+  poll();
+}
+
+/* ---------- risolvi ---------- */
+
+const diffHtml = (d) => d.split('\n').map((l) => {
+  const c = l.startsWith('@@') ? 'hunk' : l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : '';
+  return `<span class="${c}">${esc(l)}</span>`;
+}).join('\n');
+
+// stato della correzione in S.fix: sopravvive ai ridisegni, vale solo per l'immagine che l'ha avviata
+function renderFix() {
+  const f = S.fix, mine = f.image === S.sel;
+  document.querySelectorAll('.job').forEach((b) => { b.disabled = !!f.busy; });
+  $('fixlog').hidden = !mine || !f.log.length;
+  if (mine) { $('fixlog').textContent = f.log.join('\n'); $('fixlog').scrollTop = 1e9; }
+  let h = '';
+  if (mine && f.busy) h = `<div class="card outcard"><span class="state"><span class="spin"></span>${esc(f.busy)}</span></div>`;
+  if (mine && f.error) h += `<div class="card outcard err">${esc(f.error)}</div>`;
+  if (mine && f.preview) {
+    const p = f.preview;
+    h += `<div class="card outcard"><b>Anteprima su ${esc(p.dir)}</b>
+      ${p.notes.map((n) => `<div class="banner">${esc(n)}</div>`).join('')}
+      ${p.changes.map((c) => `<pre>${diffHtml(c.diff)}</pre>`).join('') || '<div class="muted">Nessun file da modificare: ricostruire con le immagini base aggiornate può comunque correggere.</div>'}
+      <div class="dirrow">${p.changes.length ? '<button class="btn job" data-act="apply">Applica ai file</button>' : ''}
+        <button class="btn primary job" data-act="rebuild">${p.changes.length ? 'Applica, ricostruisci' : 'Ricostruisci'} e verifica (${esc(S.detail.fixTag)})</button></div></div>`;
+  }
+  if (mine && f.done) {
+    const { applied, delta } = f.done;
+    h += `<div class="card outcard">${applied.length ? `<div>File modificati: <span class="mono">${applied.map(esc).join(', ')}</span></div>` : ''}
+      ${delta ? `<b>${esc(delta.image)}: da ${delta.before} a ${delta.after} CVE · ${delta.fixed.length} risolte · ${delta.new.length} nuove</b>
+        ${delta.fixed.length ? `<div class="muted mono">Risolte: ${delta.fixed.map(esc).join(', ')}</div>` : ''}
+        ${delta.new.length ? `<div class="mono c-HIGH">Nuove: ${delta.new.map(esc).join(', ')}</div>` : ''}` : ''}</div>`;
+  }
+  $('fixout').innerHTML = h;
+}
+
+async function runFix(label, field, fn, ...args) {
+  if (S.fix.busy) return toast('C\'è già una correzione in corso', true);
+  const f = S.fix = { image: S.sel, busy: label, log: [], preview: field === 'preview' ? null : S.fix.preview };
+  renderFix();
+  try {
+    f[field] = await A()[fn](...args);
+    if (field === 'done') f.preview = null;
+  } catch (e) {
+    f.error = String(e);
+    if (field === 'done') f.preview = null;
+  }
+  f.busy = '';
+  renderFix();
+  toast(f.error ? 'Correzione non riuscita' : 'Operazione completata', !!f.error);
+  S.dashSig = '';
+  poll();
+}
+
+$('pickdir').onclick = async () => { const d = await call('PickDir'); if (d) $('fixdir').value = d; };
+$('preview').onclick = () => {
+  const dir = $('fixdir').value.trim();
+  localStorage.setItem('dir:' + S.sel, dir);
+  runFix('Calcolo le modifiche su una copia del progetto…', 'preview', 'PreviewFix', S.sel, dir);
+};
+$('patch').onclick = () => runFix('Costruisco e scansiono l\'immagine corretta…', 'done', 'PatchImage', S.sel);
+$('fixout').addEventListener('click', (e) => {
+  const act = e.target.closest('[data-act]')?.dataset.act;
+  if (act === 'apply') runFix('Applico le modifiche…', 'done', 'ApplyFix', S.sel, false);
+  if (act === 'rebuild') runFix('Applico, ricostruisco e riscansiono (può richiedere minuti)…', 'done', 'ApplyFix', S.sel, true);
+});
 
 /* ---------- azioni ---------- */
 
@@ -324,7 +417,7 @@ $('export').onclick = async () => { const p = await call('Export', S.sel); if (p
 $('copyplan').onclick = async () => { await call('CopyPlan', S.sel); toast('Piano di correzione copiato negli appunti'); };
 
 document.addEventListener('keydown', (e) => {
-  const typing = e.target.tagName === 'INPUT';
+  const typing = e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA';
   if (e.key === 'Escape') {
     if (typing) { e.target.blur(); return; }
     if (!$('drawer').hidden) return closeDrawer();
@@ -349,6 +442,7 @@ async function poll() {
 
 (function start() {
   if (!window.go || !window.go.gui) return setTimeout(start, 30); // i binding Wails arrivano dopo il caricamento
+  window.runtime?.EventsOn('fixlog', (m) => { if (S.fix.busy) { S.fix.log.push(m); renderFix(); } });
   poll();
   setInterval(poll, 1000);
 })();

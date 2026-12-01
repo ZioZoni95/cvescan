@@ -3,6 +3,7 @@ package scan
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -46,6 +47,10 @@ func sortedKeys(m map[string]bool) []string {
 
 // FixPlan restituisce il piano di correzione: righe che iniziano con '#' sono commenti, le altre comandi.
 func FixPlan(r *Result) []string {
+	c := *r // le CVE accettate non entrano nel piano; i nomi non validi nemmeno (il piano si incolla in shell)
+	c.Vulns = slices.DeleteFunc(slices.Clone(r.Vulns), func(v Vuln) bool { return v.Ignored != nil })
+	r = &c
+	u := upgradesFor(r)
 	all := func(Vuln) bool { return true }
 	hasFix := func(v Vuln) bool { return v.Fixed != "" }
 	plan := []string{
@@ -64,20 +69,11 @@ func FixPlan(r *Result) []string {
 		}
 	}
 	if len(osv) > 0 {
-		bins := map[string]bool{}
-		for _, v := range osv {
-			for _, w := range v.Where {
-				bins[w] = true
-			}
-		}
-		b := strings.Join(sortedKeys(bins), " ")
+		b := strings.Join(u.pkgs, " ")
 		plan = append(plan, fmt.Sprintf("# Pacchetti OS (%s): %d CVE", osv[0].Eco, uniq(osv, all)))
-		switch r.Info.PkgManager {
-		case "apt":
-			plan = append(plan, "RUN apt-get update && apt-get install -y --only-upgrade "+b+" && rm -rf /var/lib/apt/lists/*")
-		case "apk":
-			plan = append(plan, "RUN apk upgrade --no-cache "+b)
-		default:
+		if run := upgradeCmd(r.Info.PkgManager, u.pkgs); run != "" {
+			plan = append(plan, run)
+		} else {
 			plan = append(plan,
 				"# Nessun package manager nell'immagine (distroless/static): si corregge aggiornando la base.",
 				"# Fai il pull della versione più recente dell'immagine base indicata nel FROM, poi ricostruisci:",
@@ -86,23 +82,10 @@ func FixPlan(r *Result) []string {
 		}
 		plan = append(plan, "")
 	}
-	std, mods, bins := "", map[string]string{}, map[string]bool{}
+	std, mods, bins := u.std, u.mods, map[string]bool{}
 	for _, v := range gov {
 		for _, w := range v.Where {
 			bins[w] = true
-		}
-		if v.Pkg == "stdlib" {
-			if std == "" || semverLess(std, v.Fixed) {
-				std = v.Fixed
-			}
-			continue
-		}
-		fv := v.Fixed
-		if !strings.HasPrefix(fv, "v") {
-			fv = "v" + fv
-		}
-		if cur, ok := mods[v.Pkg]; !ok || semverLess(cur, fv) {
-			mods[v.Pkg] = fv
 		}
 	}
 	if std != "" {

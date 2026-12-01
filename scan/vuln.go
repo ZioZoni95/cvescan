@@ -71,6 +71,7 @@ type Vuln struct {
 	Summary string   `json:"summary"`
 	Details string   `json:"details"`
 	Refs    []string `json:"refs"`
+	Ignored *Ignore  `json:"ignored,omitempty"` // valorizzato in lettura dallo Scanner
 }
 
 type Info struct {
@@ -452,6 +453,9 @@ func (r *Result) Stats() Stats {
 	s := Stats{BySev: map[string]int{}}
 	ids, fixed := map[string]bool{}, map[string]bool{}
 	for _, v := range r.Vulns {
+		if v.Ignored != nil {
+			continue
+		}
 		ids[v.ID] = true
 		if v.Fixed != "" {
 			fixed[v.ID] = true

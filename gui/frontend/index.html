@@ -44,12 +44,13 @@
   <div id="dbody">
     <div class="tabs">
       <button data-tab="vulns" class="on">Vulnerabilità <span class="count" id="tcount"></span></button>
-      <button data-tab="plan">Piano di correzione</button>
+      <button data-tab="plan">Risolvi</button>
     </div>
     <section id="tab-vulns">
       <div class="toolbar">
         <div class="seg sev" id="sevf"></div>
         <label class="toggle"><input type="checkbox" id="fixonly"><span></span>Solo con fix</label>
+        <label class="toggle"><input type="checkbox" id="showacc"><span></span>Accettate <b id="acccount">0</b></label>
         <div class="spacer"></div>
         <label class="search"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
           <input id="vq" placeholder="Cerca CVE, pacchetto, testo" spellcheck="false"><kbd>/</kbd></label>
@@ -57,6 +58,21 @@
       <div class="card tablewrap"><table class="grid" id="vtable"></table></div>
     </section>
     <section id="tab-plan" hidden>
+      <div class="fixgrid">
+        <div class="card fixcard">
+          <h3>Correggi nei sorgenti</h3>
+          <p class="muted">Vedi il diff, poi applichi. Nessun commit né push.</p>
+          <div class="dirrow"><input id="fixdir" class="field" placeholder="Cartella del progetto (Dockerfile / go.mod)" aria-label="Cartella del progetto" spellcheck="false">
+            <button class="btn" id="pickdir">Sfoglia</button><button class="btn primary job" id="preview">Anteprima</button></div>
+        </div>
+        <div class="card fixcard">
+          <h3>Patch dell'immagine</h3>
+          <p class="muted">Aggiorna i soli pacchetti apt/apk in <span class="mono" id="patchtag"></span>. Si perde alla build successiva.</p>
+          <div><button class="btn job" id="patch">Crea immagine corretta</button></div>
+        </div>
+      </div>
+      <div id="fixout"></div>
+      <pre class="card log" id="fixlog" hidden></pre>
       <div class="card plan">
         <div class="planhead"><span class="muted" id="plansum"></span><div class="spacer"></div>
           <button class="btn ghost" id="copyplan"><svg viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5v-1h-8v8h1"/></svg>Copia</button></div>

@@ -45,6 +45,9 @@ func main() {
 		if r.Info.Packages == 0 {
 			fail(fmt.Sprintf("nessun pacchetto riconosciuto in %s (%s)", image, r.Info.OS))
 		}
+		if r, err = scan.WithIgnores(r); err != nil {
+			fail("elenco CVE accettate illeggibile: " + err.Error())
+		}
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", " ")
 		enc.Encode(r)

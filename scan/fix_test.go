@@ -1,0 +1,102 @@
+package scan
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestIgnore(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	r := &Result{Info: Info{Image: "reg:5000/app:1"}, Vulns: []Vuln{
+		{ID: "DEBIAN-CVE-1", Sev: "HIGH", Aliases: []string{"CVE-1"}, Fixed: "2", Where: []string{"openssl"}},
+		{ID: "CVE-2", Sev: "LOW", Where: []string{"x"}},
+	}}
+	s := &Scanner{}
+	if s.Accept(Ignore{ID: "CVE-1"}) == nil || s.Accept(Ignore{ID: "CVE-1", Reason: "x", Until: "domani"}) == nil {
+		t.Fatal("senza motivo o con data errata va rifiutata")
+	}
+	if err := s.Accept(Ignore{ID: "CVE-1", Repo: Repo("reg:5000/app:1"), Reason: "non usato"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Accept(Ignore{ID: "CVE-2", Reason: "scaduta", Until: "2000-01-01"}); err != nil {
+		t.Fatal(err)
+	}
+	got := applyIgnores(r, s.ignores)
+	if got.Vulns[0].Ignored == nil || got.Vulns[1].Ignored != nil || r.Vulns[0].Ignored != nil {
+		t.Fatalf("%+v", got.Vulns)
+	}
+	if st := got.Stats(); st.CVEs != 1 || st.Fixable != 0 {
+		t.Fatal(st)
+	}
+	if len(upgradesFor(got).pkgs) != 0 {
+		t.Fatal("le accettate non si correggono")
+	}
+	if err := s.Unaccept("CVE-1", "reg:5000/app"); err != nil || applyIgnores(r, s.ignores) != r {
+		t.Fatal("ripristino", err)
+	}
+	p, _ := ignorePath()
+	os.WriteFile(p, []byte("rotto"), 0o644)
+	if s.Accept(Ignore{ID: "CVE-1", Reason: "x"}) == nil {
+		t.Fatal("un file illeggibile non va sovrascritto")
+	}
+}
+
+func TestFixDockerfile(t *testing.T) {
+	src := "FROM golang:1.26.2-alpine AS build\nRUN go build\nFROM debian:13\nCOPY --from=build /a /a\n"
+	u := upgrades{std: "1.26.11", pkgs: []string{"openssl"}}
+	got, notes := fixDockerfile(src, u, "apt")
+	want := "FROM golang:1.26.11-alpine AS build\nRUN go build\nFROM debian:13\n" + mark + "\n" + upgradeCmd("apt", u.pkgs) + "\nCOPY --from=build /a /a\n"
+	if got != want || len(notes) != 0 {
+		t.Fatalf("%q %v", got, notes)
+	}
+	if again, _ := fixDockerfile(got, u, "apt"); again != want {
+		t.Fatalf("non idempotente: %q", again)
+	}
+	if got, _ := fixDockerfile("FROM golang:1.26\n", upgrades{std: "1.26.11"}, ""); got != "FROM golang:1.26\n" {
+		t.Fatal("un tag parziale non va toccato:", got)
+	}
+	if got, _ := fixDockerfile("FROM reg.it:5000/image/golang:1.24.4-alpine3.22 AS build\n", upgrades{std: "1.26.11"}, ""); got != "FROM reg.it:5000/image/golang:1.26.11-alpine3.22 AS build\n" {
+		t.Fatal("registry privato:", got)
+	}
+	bad := upgradesFor(&Result{Vulns: []Vuln{{Eco: "Debian:13", Fixed: "1", Where: []string{"a; rm -rf /"}},
+		{Eco: "Go", Pkg: "-x", Fixed: "1"}, {Eco: "Go", Pkg: "stdlib", Fixed: "1 && id"}}})
+	if len(bad.pkgs) != 0 || len(bad.mods) != 0 || bad.std != "" {
+		t.Fatalf("nomi pericolosi accettati: %+v", bad)
+	}
+	if FixedTag("reg:5000/app:1.0", "patched") != "reg:5000/app:1.0-patched" || FixedTag("app", "cvefix") != "app:latest-cvefix" {
+		t.Fatal("tag")
+	}
+	if df, err := patchDockerfile("i:1", "nonroot", "RUN x"); err != nil || df != "FROM i:1\nUSER 0\nRUN x\nUSER nonroot\n" {
+		t.Fatal(df, err)
+	}
+	if _, err := patchDockerfile("i:1", "a\nRUN y", "RUN x"); err == nil {
+		t.Fatal("utente non valido accettato")
+	}
+}
+
+func TestPreviewApply(t *testing.T) {
+	dir := t.TempDir()
+	df := filepath.Join(dir, "Dockerfile")
+	os.WriteFile(df, []byte("FROM alpine:3\n"), 0o644)
+	r := &Result{Info: Info{PkgManager: "apk"}, Vulns: []Vuln{{Eco: "Alpine:v3.22", Fixed: "2", Where: []string{"musl"}}}}
+	p, err := PreviewFix(r, dir, func(string) {})
+	if err != nil || len(p.Changes) != 1 || !strings.Contains(p.Changes[0].Diff, "+RUN apk upgrade --no-cache musl") {
+		t.Fatal(p, err)
+	}
+	if b, _ := os.ReadFile(df); string(b) != "FROM alpine:3\n" {
+		t.Fatal("l'anteprima ha toccato i sorgenti")
+	}
+	os.WriteFile(df, []byte("FROM alpine:4\n"), 0o644)
+	if p.Apply() == nil {
+		t.Fatal("applicata su un file cambiato")
+	}
+	os.WriteFile(df, []byte("FROM alpine:3\n"), 0o644)
+	if err := p.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(df); !strings.Contains(string(b), "apk upgrade") {
+		t.Fatal(string(b))
+	}
+}

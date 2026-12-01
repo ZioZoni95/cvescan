@@ -153,7 +153,7 @@ func (m *model) rows() []scan.Vuln {
 	q := strings.ToLower(m.vquery)
 	var out []scan.Vuln
 	for _, v := range st.Result.Vulns {
-		if scan.SevIndex(v.Sev) > m.minSev || (m.fixable && v.Fixed == "") {
+		if v.Ignored != nil || scan.SevIndex(v.Sev) > m.minSev || (m.fixable && v.Fixed == "") {
 			continue
 		}
 		if q != "" && !strings.Contains(strings.ToLower(v.ID+" "+v.Pkg+" "+strings.Join(v.Aliases, " ")+" "+v.Summary), q) {

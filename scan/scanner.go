@@ -4,6 +4,7 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,6 +28,7 @@ type Scanner struct {
 	status  map[string]string // immagine -> avanzamento, finché la scansione è in corso
 	sem     chan struct{}
 	cache   string
+	ignores []Ignore
 }
 
 func NewScanner() *Scanner {
@@ -63,6 +65,10 @@ func (s *Scanner) Refresh() error {
 	if err != nil {
 		return err
 	}
+	ignores, err := loadIgnores()
+	if err != nil {
+		return fmt.Errorf("elenco CVE accettate illeggibile: %w", err)
+	}
 	var imgs []string
 	ids := map[string]string{}
 	for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
@@ -74,7 +80,7 @@ func (s *Scanner) Refresh() error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.images, s.ids = imgs, ids
+	s.images, s.ids, s.ignores = imgs, ids, ignores
 	return nil
 }
 
@@ -114,7 +120,7 @@ func (s *Scanner) State(image string) State {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st, scanning := s.status[image]
-	r := s.results[image]
+	r := applyIgnores(s.results[image], s.ignores)
 	return State{Result: r, Err: s.errs[image], Status: st, Scanning: scanning,
 		Stale: r != nil && s.ids[image] != "" && r.Info.ImageID != "" && r.Info.ImageID != s.ids[image]}
 }
@@ -154,16 +160,30 @@ func (s *Scanner) Start(image string) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		delete(s.status, image)
-		if err != nil {
-			s.errs[image] = err
-			return
-		}
-		delete(s.errs, image)
-		s.results[image] = r
-		if b, err := json.Marshal(r); err == nil {
-			os.WriteFile(s.cachePath(image), b, 0o644)
-		}
+		s.store(image, r, err)
 	}()
+}
+
+// ScanNow scansiona subito e salva: serve per il confronto prima/dopo una correzione.
+func (s *Scanner) ScanNow(image string, log func(string)) (*Result, error) {
+	r, err := Scan(image, log)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.store(image, r, err)
+	return r, err
+}
+
+// store va chiamata con il lock preso.
+func (s *Scanner) store(image string, r *Result, err error) {
+	if err != nil {
+		s.errs[image] = err
+		return
+	}
+	delete(s.errs, image)
+	s.results[image] = r
+	if b, err := json.Marshal(r); err == nil {
+		os.WriteFile(s.cachePath(image), b, 0o644)
+	}
 }
 
 // StartAll mette in coda le immagini mai scansionate o obsolete; restituisce quante.
