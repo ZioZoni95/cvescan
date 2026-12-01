@@ -427,13 +427,14 @@ function explain(c) {
       if (run) out.push(`Aggiunge un passo di build che aggiorna ${run[1].split(' ').length} pacchetti di sistema: ${run[1].split(' ').join(', ')}.`);
       const from = l.match(/^FROM (\S+)/i);
       const was = removed.find((r) => /^FROM /i.test(r));
-      if (from && was) out.push(`Cambia l'immagine di build: da ${was.split(/\s+/)[1]} a ${from[1]}.`);
+      if (from && was) out.push(`Cambia l'immagine base: da ${was.split(/\s+/)[1]} a ${from[1]}.`);
     }
   }
   return out.length ? out : [`${added.length} righe aggiunte, ${removed.length} tolte.`];
 }
 
 const STEPS = {
+  base: [['Cerco le righe FROM e preparo le modifiche', /./]],
   preview: [['Copio il progetto', /Copio/], ['Calcolo le versioni da aggiornare', /^\$ go /]],
   patch: [['Costruisco la copia corretta (apt/apk scaricano i pacchetti)', /^\$ docker build/], ['Scansiono la nuova immagine', /^Estraggo/], ['Confronto prima e dopo', /interrogo OSV|vulnerabilità, scarico/]],
   apply: [['Scrivo le modifiche nei tuoi file', /./]],
@@ -473,12 +474,14 @@ function renderFix() {
     const files = p.changes.map((c) => `<div class="file"><h4 class="mono">${esc(c.path)}</h4>
       <ul>${explain(c).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
       <details ${c.path.endsWith('go.sum') ? '' : 'open'}><summary>Righe modificate (<span class="add">+ aggiunte</span>, <span class="del">− tolte</span>)</summary><div class="diff">${diffHtml(c.diff)}</div></details></div>`).join('');
-    h += `<div class="card outcard"><h3>${p.changes.length ? `Modificherei ${p.changes.length} file in ${esc(p.dir)}` : 'Nessun file da modificare'}</h3>
+    const base = f.kind === 'base' || p.dir === '/';
+    h += `<div class="card outcard"><h3>${p.changes.length ? `Modificherei ${p.changes.length} file${base ? '' : ` in ${esc(p.dir)}`}` : 'Nessun file da modificare'}</h3>
       <div class="muted">${p.changes.length ? 'Per ora non ho toccato nulla.' : 'Ricostruire con immagini base aggiornate può comunque correggere.'}</div>
       ${p.notes.map((n) => `<div class="banner">${esc(n)}</div>`).join('')}${files}
-      <div class="dirrow"><button class="btn primary job" data-act="rebuild">${p.changes.length ? 'Applica, ricostruisci e verifica' : 'Ricostruisci e verifica'}</button>
+      ${base ? `<div class="dirrow"><button class="btn primary job" data-act="apply">Applica ai ${p.changes.length} file</button></div>
+      <div class="muted">Nessuna build e nessun commit. Poi ricostruisci e prova ogni progetto.</div></div>` : `<div class="dirrow"><button class="btn primary job" data-act="rebuild">${p.changes.length ? 'Applica, ricostruisci e verifica' : 'Ricostruisci e verifica'}</button>
         ${p.changes.length ? '<button class="btn job" data-act="apply">Applica soltanto ai file</button>' : ''}</div>
-      <div class="muted">La verifica costruisce <span class="mono">${esc(S.detail.fixTag)}</span> senza toccare l'immagine originale.</div></div>`;
+      <div class="muted">La verifica costruisce <span class="mono">${esc(S.detail.fixTag)}</span> senza toccare l'immagine originale.</div></div>`}`;
   }
   if (mine && f.done && !f.busy) {
     const { applied, delta } = f.done;
@@ -518,19 +521,48 @@ async function runFix(kind, field, fn, ...args) {
 
 // precompila la cartella: non sovrascrive ciò che si è già scritto né risposte per un'altra immagine
 async function suggestDir(image) {
+  setMode('own');
+  $('btable').innerHTML = '';
   $('dirlist').innerHTML = '';
   $('dirhint').textContent = 'Cerco la cartella del progetto…';
   let dirs = [];
   try { dirs = await A().ProjectDirs(image); } catch { /* resta la scelta a mano */ }
   if (S.sel !== image) return;
   if (!dirs.length) {
-    $('dirhint').textContent = 'Nessuna cartella locale con questo nome. Se è un\'immagine di terzi non c\'è un progetto da correggere: passa a un tag più recente.';
+    $('dirhint').textContent = 'Cerco i Dockerfile che la usano come base…';
+    let uses = [];
+    try { uses = await A().BaseUsers(image); } catch (e) { toast(String(e), true); }
+    if (S.sel !== image) return;
+    $('dirhint').textContent = '';
+    if (!uses.length) return setMode('ext');
+    setMode('base');
+    S.uses = uses;
+    const home = (f) => f.replace(/^\/home\/[^/]+/, '~');
+    $('btable').innerHTML = `<colgroup><col style="width:44px"><col><col style="width:24%"><col style="width:28%"></colgroup>
+      <thead><tr><th></th><th>Dockerfile</th><th>Tag attuale</th><th>Nuovo tag</th></tr></thead><tbody>${uses.map((u, i) => `<tr>
+      <td><input type="checkbox" data-i="${i}" aria-label="Aggiorna ${esc(u.file)}"></td><td class="mono" title="${esc(u.file)}:${u.line + 1}">${esc(home(u.file))}</td>
+      <td class="ver" title="${esc(u.ref)}">${esc(u.tag)}</td><td><input class="field tagin" data-i="${i}" value="${esc(u.suggest)}" spellcheck="false" aria-label="Nuovo tag"></td></tr>`).join('')}</tbody>`;
     return;
   }
   if (!$('fixdir').value) $('fixdir').value = dirs[0];
   $('dirlist').innerHTML = dirs.map((d) => `<option value="${esc(d)}">`).join('');
   $('dirhint').textContent = dirs.length > 1 ? `Trovate ${dirs.length} cartelle possibili: controlla che sia quella giusta (cancella il campo per vedere le altre).` : 'Trovata automaticamente: controlla che sia quella giusta.';
 }
+
+// own: tuo progetto; base: usata nei tuoi Dockerfile; ext: di terzi
+function setMode(mode) {
+  for (const m of ['own', 'base', 'ext']) $('a-' + m).hidden = m !== mode;
+  $('fixgrid').classList.toggle('stacked', mode === 'base');
+  $('bnote').hidden = mode === 'own';
+}
+$('basepreview').onclick = () => {
+  const tags = {};
+  $('btable').querySelectorAll('input[type=checkbox]:checked').forEach((c) => {
+    const u = S.uses[c.dataset.i];
+    tags[`${u.file}:${u.line}`] = $('btable').querySelector(`.tagin[data-i="${c.dataset.i}"]`).value.trim();
+  });
+  runFix('base', 'preview', 'PreviewBase', S.sel, tags);
+};
 
 $('pickdir').onclick = async () => { const d = await call('PickDir'); if (d) $('fixdir').value = d; };
 $('preview').onclick = () => {

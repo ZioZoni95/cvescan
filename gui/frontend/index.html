@@ -85,8 +85,8 @@
     <section id="tab-plan" hidden>
       <div id="fixout"></div>
       <div class="card block" id="proposal"></div>
-      <div class="fixgrid">
-        <div class="card fixcard">
+      <div class="fixgrid" id="fixgrid">
+        <div class="card fixcard" id="a-own">
           <h3>A · Correggi il tuo progetto <span class="tag">consigliato</span></h3>
           <ol><li>Scegli la cartella con il <b>Dockerfile</b> o il <b>go.mod</b> di questa immagine.</li>
             <li><b>Anteprima</b>: calcola le modifiche su una copia, i tuoi file non cambiano.</li>
@@ -96,11 +96,22 @@
           <datalist id="dirlist"></datalist>
           <div class="muted" id="dirhint"></div>
         </div>
+        <div class="card fixcard" id="a-base" hidden>
+          <h3>A · Aggiorna i progetti che la usano</h3>
+          <p class="muted">Questa immagine non è un tuo progetto, ma compare nel <span class="mono">FROM</span> di questi Dockerfile. Spunta quelli da aggiornare e controlla il nuovo tag: cvescan non sa quali tag esistono nel tuo registry.</p>
+          <div class="proptable"><table class="grid" id="btable"></table></div>
+          <div><button class="btn primary job" id="basepreview">Anteprima delle modifiche</button></div>
+        </div>
+        <div class="card fixcard" id="a-ext" hidden>
+          <h3>A · Immagine di terzi</h3>
+          <p>Non c'è un tuo progetto da correggere e nessun tuo Dockerfile la usa come base. La correzione vera è passare a una <b>versione più recente</b> dove la usi (compose, manifest Kubernetes, script).</p>
+        </div>
         <div class="card fixcard">
           <h3>B · Copia corretta dell'immagine</h3>
           <ol><li>Parte dall'immagine attuale e aggiorna <b id="patchn"></b>.</li>
             <li>Crea <span class="mono" id="patchtag"></span>; l'originale resta com'è.</li>
             <li>La riscansiona e confronta. Non corregge i binari Go.</li></ol>
+          <p class="muted" id="bnote" hidden>Per un'immagine esterna è un rimedio temporaneo: al prossimo aggiornamento va rifatto.</p>
           <div><button class="btn job" id="patch">Crea copia corretta</button></div>
         </div>
       </div>

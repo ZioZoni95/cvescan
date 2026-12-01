@@ -122,3 +122,26 @@ func (a *App) verify(before *scan.Result, tag string, log func(string)) (*scan.D
 	d := scan.Compare(before, after)
 	return &d, nil
 }
+
+func (a *App) BaseUsers(image string) ([]scan.BaseUse, error) {
+	return scan.BaseUsers(image, a.sc.State(image).Result)
+}
+
+// PreviewBase: tags è "file:riga" -> nuovo tag; valgono solo le righe trovate dalla ricerca.
+func (a *App) PreviewBase(image string, tags map[string]string) (*scan.FixPreview, error) {
+	r, _, err := a.start(image)
+	if err != nil {
+		return nil, err
+	}
+	defer a.job.Unlock()
+	a.preview, a.previewImage = nil, ""
+	uses, err := scan.BaseUsers(image, r)
+	if err != nil {
+		return nil, err
+	}
+	p, err := scan.PreviewBase(uses, tags)
+	if err == nil {
+		a.preview, a.previewImage = p, image
+	}
+	return p, err
+}

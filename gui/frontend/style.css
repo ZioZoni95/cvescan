@@ -335,3 +335,6 @@ summary .add { color: var(--ok); } summary .del { color: var(--critical); }
 .newimg { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border-radius: 8px; background: var(--panel); border: 1px solid var(--border); }
 .newimg b { font-size: 15px; overflow-wrap: anywhere; }
 .lead { margin: 0; }
+.fixgrid.stacked { grid-template-columns: 1fr; }
+.tagin { width: 100%; font: 12px var(--mono); padding: 4px 8px; }
+#btable tbody tr { cursor: default; }
