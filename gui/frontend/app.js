@@ -518,6 +518,16 @@ $('nempty').addEventListener('click', async (e) => {
   if (await call('PickBotDir')) loadNews(false);
 });
 
+/* ---------- temi ---------- */
+
+const darkMedia = matchMedia('(prefers-color-scheme: dark)');
+function applyTheme(name) {
+  $('theme').value = name;
+  document.documentElement.dataset.theme = name === 'system' ? (darkMedia.matches ? 'dark' : 'light') : name;
+}
+$('theme').addEventListener('change', (e) => { applyTheme(e.target.value); call('SetTheme', e.target.value); });
+darkMedia.addEventListener('change', () => applyTheme($('theme').value));
+
 /* ---------- azioni ---------- */
 
 $('back').onclick = showDash;
@@ -556,6 +566,7 @@ async function poll() {
 (function start() {
   if (!window.go || !window.go.gui) return setTimeout(start, 30); // i binding Wails arrivano dopo il caricamento
   window.runtime?.EventsOn('fixlog', (m) => { if (S.fix.busy) { S.fix.log.push(m); renderFix(); } });
+  A().Theme().then(applyTheme);
   poll();
   loadNews(false); // bollettini salvati; se vecchi li riscarica in sottofondo
   setInterval(poll, 1000);

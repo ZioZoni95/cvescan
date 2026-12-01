@@ -33,3 +33,15 @@ func TestApp(t *testing.T) {
 		}
 	}
 }
+
+func TestTheme(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	a := &App{}
+	if a.Theme() != "system" || a.SetTheme("nord") != nil || a.Theme() != "nord" {
+		t.Fatal(a.Theme())
+	}
+	a.SetTheme("../x")
+	if a.Theme() != "nord" {
+		t.Fatal("tema sconosciuto salvato")
+	}
+}
