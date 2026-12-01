@@ -60,9 +60,10 @@
   <div class="banner" id="dstale" hidden>L'immagine è stata ricostruita dopo l'ultima scansione: i risultati potrebbero non essere aggiornati.</div>
 
   <div id="dbody">
+    <div class="callout" id="fixcall"><span id="fixcalltext"></span><div class="spacer"></div><button class="btn primary" data-act="gofix">Correggi le CVE</button></div>
     <div class="tabs">
       <button data-tab="vulns" class="on">Vulnerabilità <span class="count" id="tcount"></span></button>
-      <button data-tab="plan">Risolvi</button>
+      <button data-tab="plan">Correggi <span class="count" id="fixcount"></span></button>
     </div>
     <section id="tab-vulns">
       <div class="toolbar">

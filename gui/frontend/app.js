@@ -157,6 +157,7 @@ async function showDetail(name) {
   $('fixdir').value = localStorage.getItem('dir:' + name) || '';
   closeDrawer();
   $('dash').hidden = true; $('news').hidden = true; $('detail').hidden = false;
+  document.querySelector('.tabs [data-tab="vulns"]').click();
   renderTop();
   await loadDetail();
   renderFix();
@@ -204,6 +205,9 @@ function renderDetail() {
 
   $('plan').innerHTML = d.plan.map((l) => (l.startsWith('#') ? `<span class="cm">${esc(l)}</span>` : esc(l))).join('\n');
   $('patchtag').textContent = d.patchTag;
+  $('fixcount').textContent = d.fixable;
+  $('fixcall').hidden = !d.fixable || S.tab === 'plan';
+  $('fixcalltext').innerHTML = `<b>${d.fixable} CVE su ${d.cves} hanno una versione corretta.</b> <span class="muted">Vedi il diff prima di modificare qualsiasi cosa.</span>`;
   $('plansum').textContent = `${d.fixable} CVE correggibili su ${d.cves}`;
   renderVulns();
 }
@@ -271,11 +275,18 @@ $('showacc').addEventListener('change', (e) => { S.showacc = e.target.checked; c
 $('vq').addEventListener('input', (e) => { S.vq = e.target.value; closeDrawer(); renderVulns(); });
 document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => {
   S.tab = b.dataset.tab;
+  $('fixcall').hidden = S.tab === 'plan' || !S.detail?.fixable;
   document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('on', x === b));
   $('tab-vulns').hidden = S.tab !== 'vulns';
   $('tab-plan').hidden = S.tab !== 'plan';
   closeDrawer();
 }));
+
+function goFix() {
+  closeDrawer();
+  document.querySelector('.tabs [data-tab="plan"]').click();
+}
+$('fixcall').addEventListener('click', (e) => { if (e.target.closest('[data-act="gofix"]')) goFix(); });
 
 /* ---------- pannello CVE ---------- */
 
@@ -299,6 +310,7 @@ function openDrawer(i) {
         <dt>Fix</dt><dd>${v.fixed ? `<span class="fixed">${esc(v.fixed)}</span>` : '<span class="muted">nessuna versione corretta disponibile</span>'}</dd>
         ${(v.aliases || []).length ? `<dt>Alias</dt><dd class="tags">${v.aliases.map((a) => `<span>${esc(a)}</span>`).join('')}</dd>` : ''}
       </dl>
+      ${v.fixed && !v.ignored ? '<div><button class="btn primary" data-act="gofix">Correggi</button> <span class="muted">la correzione riguarda tutte le CVE correggibili dell\'immagine</span></div>' : ''}
       <div><h3>${v.ignored ? 'Accettata' : 'Accetta il rischio'}</h3>${v.ignored ? `<div class="accept">
           <div class="desc">${esc(v.ignored.reason)}</div>
           <div class="muted">${v.ignored.repo ? esc(v.ignored.repo) : 'tutte le immagini'} · dal ${esc(v.ignored.added)}${v.ignored.until ? ` · scade il ${esc(v.ignored.until)}` : ' · senza scadenza'}</div>
@@ -326,6 +338,7 @@ function closeDrawer() {
 
 $('drawer').addEventListener('click', (e) => {
   if (e.target.closest('[data-act="close"]')) return closeDrawer();
+  if (e.target.closest('[data-act="gofix"]')) return goFix();
   const img = e.target.closest('a[data-img]');
   if (img) return showDetail(img.dataset.img);
   const v = S.rows[S.open];
