@@ -445,6 +445,7 @@ function explain(c) {
 const STEPS = {
   hostpreview: [['Chiedo ad apt cosa cambierebbe', /./]],
   hostupdate: [['Scarico l\'elenco dei pacchetti (serve la password)', /./]],
+  hostremove: [['Rimuovo il vecchio kernel (serve la password)', /./], ['Riscansiono il PC', /^Leggo/], ['Confronto prima e dopo', /interrogo OSV|vulnerabilità, scarico/]],
   hostapply: [['Aggiorno i pacchetti (serve la password)', /./], ['Riscansiono il PC', /^Leggo/], ['Confronto prima e dopo', /interrogo OSV|vulnerabilità, scarico/]],
   base: [['Cerco le righe FROM e preparo le modifiche', /./]],
   preview: [['Copio il progetto', /Copio/], ['Calcolo le versioni da aggiornare', /^\$ go /]],
@@ -517,8 +518,11 @@ function hostPlanHtml(p) {
   const n = p.upgrades.length;
   const missing = p.missing.length ? `<div class="banner">Per ${p.missing.length} pacchetti con CVE correggibili apt non propone nulla: ${esc(p.missing.slice(0, 8).join(', '))}${p.missing.length > 8 ? ', …' : ''}.
     Prova «Aggiorna elenco pacchetti»; la correzione potrebbe richiedere Ubuntu Pro o il pacchetto essere bloccato.</div>` : '';
-  const old = p.oldKernels.length ? `<div class="banner">Le CVE del kernel ${esc(p.oldKernels.join(', '))} restano: è installato di riserva ma non è quello in uso. Se il kernel attuale funziona bene puoi rimuoverlo da terminale (resti senza riserva), poi premi «Riscansiona».</div>
-    <pre class="cmd">${esc(p.removeCmd)}</pre>` : '';
+  const k = p.removePkgs.length;
+  const old = k ? `<div class="banner">Le CVE del kernel ${esc(p.oldKernels.join(', '))} restano finché è installato: è più vecchio di quello in uso, tenuto di riserva. Rimuovendolo, se il kernel attuale avesse problemi non avresti quello da cui ripartire.</div>
+    <pre class="cmd">${p.removePkgs.map(esc).join('\n')}</pre>${p.removeNote ? `<div class="banner">Non lo rimuovo da qui: ${esc(p.removeNote)}.</div>`
+    : S.fix.confirmKernel ? `<div class="dirrow"><button class="btn primary job" data-act="kernelgo">Sì, rimuovi questi ${k} pacchetti</button><button class="btn" data-act="kernelno">No, tienilo</button></div>`
+      : '<div class="dirrow"><button class="btn job" data-act="kernelask">Rimuovi il vecchio kernel…</button></div>'}` : '';
   if (!n) return `<div class="card outcard"><h3>Niente da aggiornare con apt</h3>${old}${missing}</div>`;
   return `<div class="card outcard"><h3>Aggiornerei ${n} pacchetti</h3><div class="muted">Per ora non ho toccato nulla.</div>${old}${missing}
     <div class="proptable"><table class="grid"><colgroup><col><col style="width:30%"><col style="width:30%"></colgroup><thead><tr><th>Pacchetto</th><th>Ora</th><th>Diventa</th></tr></thead>
@@ -528,8 +532,8 @@ function hostPlanHtml(p) {
     <div class="dirrow"><button class="btn primary job" data-act="hostapply">Conferma e aggiorna ${n} pacchetti</button><button class="btn" data-act="hostcancel">Annulla</button></div></div>`;
 }
 
-function hostDoneHtml({ updated, reboot, delta }) {
-  return `<div class="card outcard success"><div class="donehead"><span class="check">✓</span><div><h2>Finito: ${updated} pacchetti aggiornati</h2><div class="muted">PC riscansionato e confrontato</div></div></div>
+function hostDoneHtml({ updated, removed, reboot, delta }) {
+  return `<div class="card outcard success"><div class="donehead"><span class="check">✓</span><div><h2>Finito: ${updated} pacchetti ${removed ? 'rimossi' : 'aggiornati'}</h2><div class="muted">PC riscansionato e confrontato</div></div></div>
     ${reboot ? '<div class="banner">Riavvia il PC per completare: fino ad allora gira ancora la versione precedente.</div>' : ''}
     <div class="deltas"><div class="delta"><span>${delta.fixableBefore}<small>correggibili prima</small></span><b>→</b><span>${delta.fixableAfter}<small>dopo</small></span></div>
       <div class="delta"><span>${delta.before}<small>CVE totali prima</small></span><b>→</b><span>${delta.after}<small>dopo</small></span></div></div>
@@ -619,6 +623,8 @@ $('fixout').addEventListener('click', (e) => {
   if (b?.dataset.act === 'rebuild') runFix('rebuild', 'done', 'ApplyFix', S.sel, true);
   if (b?.dataset.act === 'open') showDetail(b.dataset.img);
   if (b?.dataset.act === 'hostapply') runFix('hostapply', 'hostdone', 'ApplyHost');
+  if (b?.dataset.act === 'kernelask' || b?.dataset.act === 'kernelno') { S.fix.confirmKernel = b.dataset.act === 'kernelask'; renderFix(); }
+  if (b?.dataset.act === 'kernelgo') runFix('hostremove', 'hostdone', 'RemoveOldKernels');
   if (b?.dataset.act === 'hostcancel') { S.fix = {}; renderFix(); }
   if (b?.dataset.act === 'copyrun') {
     window.runtime.ClipboardSetText(`docker run --rm -it ${b.dataset.img}`).then(() => toast('Comando copiato negli appunti'));
@@ -763,6 +769,8 @@ function showNews() {
 function renderNews() {
   const n = S.news;
   const configured = !!n?.botDir;
+  $('nbg').checked = !!n?.background;
+  $('nbg').disabled = !configured;
   const empty = !n || !n.items.length;
   $('nrefresh').disabled = S.nbusy || !configured;
   $('nupdated').textContent = S.nbusy ? 'Scarico da ACN e NVD…' : n?.updated ? `aggiornati ${rel(n.updated)}` : '';
@@ -821,6 +829,14 @@ $('nav-host').onclick = () => showDetail(HOST);
 $('nav-over').onclick = () => { switchView('over'); S.sumSig = ''; renderTop(); renderOverview(); };
 $('nav-news').onclick = showNews;
 $('nrefresh').onclick = () => loadNews(true);
+$('nbg').addEventListener('change', async (e) => {
+  const on = e.target.checked;
+  try {
+    await call('SetBackgroundNotify', on);
+    S.news.background = on;
+    toast(on ? 'Attivato: controllo ogni 30 minuti' : 'Controllo ad app chiusa disattivato');
+  } catch { e.target.checked = !on; }
+});
 $('nq').addEventListener('input', (e) => { S.nq = e.target.value; renderNews(); });
 $('nmine').addEventListener('change', (e) => { S.nmine = e.target.checked; renderNews(); });
 $('nsource').addEventListener('click', (e) => { const b = e.target.closest('button[data-s]'); if (b) { S.nsource = b.dataset.s; renderNews(); } });

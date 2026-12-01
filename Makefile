@@ -19,5 +19,7 @@ install: build gui
 	printf '[Desktop Entry]\nType=Application\nName=cvescan\nComment=Scanner CVE per immagini Docker locali\nExec=$(PREFIX)/bin/cvescan-gui gui\nIcon=$(PREFIX)/share/icons/hicolor/scalable/apps/cvescan.svg\nTerminal=false\nCategories=Development;Security;\nStartupWMClass=cvescan\n' \
 		| install -Dm644 /dev/stdin $(PREFIX)/share/applications/cvescan.desktop
 uninstall:
+	-systemctl --user disable --now cvescan-notify.timer
+	rm -f $(HOME)/.config/systemd/user/cvescan-notify.service $(HOME)/.config/systemd/user/cvescan-notify.timer
 	rm -f $(PREFIX)/bin/cvescan $(PREFIX)/bin/cvescan-gui $(PREFIX)/share/applications/cvescan.desktop \
 		$(PREFIX)/share/icons/hicolor/scalable/apps/cvescan.svg

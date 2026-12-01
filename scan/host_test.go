@@ -49,8 +49,19 @@ func TestOldKernels(t *testing.T) {
 	p := &HostPlan{Missing: []string{"linux-headers-7.0.0-43", "linux-headers-7.0.0-44", "openssl"}}
 	splitOldKernels(p, "7.0.0-44-generic", status)
 	if !slices.Equal(p.OldKernels, []string{"7.0.0-43"}) || !slices.Equal(p.Missing, []string{"linux-headers-7.0.0-44", "openssl"}) ||
-		p.RemoveCmd != "sudo apt-get remove linux-headers-7.0.0-43 linux-image-7.0.0-43-generic" {
+		!slices.Equal(p.RemovePkgs, []string{"linux-headers-7.0.0-43", "linux-image-7.0.0-43-generic"}) {
 		t.Fatalf("%+v", p)
+	}
+	// avviato col kernel vecchio: quello nuovo non va mai proposto per la rimozione
+	p = &HostPlan{Missing: []string{"linux-image-7.0.0-44-generic"}}
+	splitOldKernels(p, "7.0.0-43-generic", status)
+	if len(p.RemovePkgs) != 0 {
+		t.Fatalf("%+v", p)
+	}
+	want := []string{"linux-image-7.0.0-43-generic"}
+	if checkRemoval("Remv linux-image-7.0.0-43-generic [1]\n", want) != nil ||
+		checkRemoval("Remv linux-image-generic [1]\n", want) == nil || checkRemoval("Inst linux-x (2 y [a])\n", want) == nil {
+		t.Fatal("controllo della rimozione errato")
 	}
 }
 

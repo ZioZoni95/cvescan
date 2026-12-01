@@ -63,6 +63,10 @@ def collect(fs):
 		t.Fatal(err)
 	}
 	s := &Scanner{cache: t.TempDir()}
+	var notified []string
+	old := notifySend
+	defer func() { notifySend = old }()
+	notifySend = func(title, _ string) error { notified = append(notified, title); return nil }
 	down := filepath.Join(dir, "down")
 	os.WriteFile(down, nil, 0o644)
 	if err := s.FetchBulletins(); err == nil || !strings.Contains(err.Error(), "parziale") {
@@ -79,7 +83,12 @@ def collect(fs):
 		t.Fatal("i dati precedenti sono stati sovrascritti")
 	}
 	os.Remove(down)
-	if err := s.FetchBulletins(); err != nil {
-		t.Fatal(err)
+	for range 2 { // il secondo giro non ha novità
+		if err := s.FetchBulletins(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(notified) != 1 || notified[0] != "1 nuovo bollettino" {
+		t.Fatal(notified)
 	}
 }

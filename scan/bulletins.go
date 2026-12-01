@@ -169,8 +169,23 @@ func (s *Scanner) FetchBulletins() error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(s.feedPath(), b, 0o644); err != nil {
+	old, _, oldErr := s.CachedFeed()
+	_, statErr := os.Stat(s.feedPath())
+	// rinomina: l'app e il timer possono scaricare insieme, nessuno deve leggere un file a metà
+	tmp := fmt.Sprintf("%s.%d", s.feedPath(), os.Getpid())
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
 		return err
+	}
+	if err := os.Rename(tmp, s.feedPath()); err != nil {
+		return err
+	}
+	// al primo scaricamento tutto è "nuovo": non si avvisa
+	if statErr == nil && oldErr == nil {
+		if fresh, mine := newBulletins(old.Items, res.Items, s.LocalCVEs()); len(fresh) > 0 {
+			if err := notifySend(notification(fresh, mine)); err != nil {
+				fmt.Fprintln(os.Stderr, "cvescan: notifica non mostrata:", err)
+			}
+		}
 	}
 	if len(res.Failed) > 0 {
 		return fmt.Errorf("fonte non raggiungibile, elenco parziale: %s", strings.Join(res.Failed, "; "))

@@ -21,10 +21,11 @@ Servono Go 1.26+ e Docker. Per la GUI anche `gcc libgtk-3-dev libwebkit2gtk-4.1-
 ## Nella GUI
 
 - **Panoramica, Immagini, Immagini corrette** (tag `-patched` / `-cvefix`).
-- **Questo PC**: controlla i pacchetti installati. «Anteprima» simula l'aggiornamento con apt; dopo la conferma e la password (`pkexec`) aggiorna solo quei pacchetti, senza rimuoverne, e riscansiona. Anche i bollettini tengono conto del PC.
+- **Questo PC**: controlla i pacchetti installati. «Anteprima» simula l'aggiornamento con apt; dopo la conferma e la password (`pkexec`) aggiorna solo quei pacchetti, senza rimuoverne, e riscansiona. I kernel più vecchi di quello in uso si possono rimuovere con un pulsante e una conferma a parte. Anche i bollettini tengono conto del PC.
 - **Accetta il rischio** (clic su una CVE): con motivo e scadenza, per un repository o per tutte le immagini.
 - **Correggi**: modifiche ai sorgenti con anteprima (`go.mod`, `Dockerfile`), copia corretta dell'immagine (solo apt/apk), oppure cambio del `FROM` nei progetti che usano un'immagine base. Non fa commit né push.
 - **Bollettini**: usa fonti e filtri del `cve_bot` (cartella scelta nell'app), senza inviare nulla su Telegram.
+- **Notifiche**: quando arrivano bollettini nuovi compare una notifica desktop (prima quelli che ti riguardano). Con «Avvisami anche ad app chiusa» un timer systemd (`cvescan-notify`, ogni 30 minuti) esegue `cvescan-gui notify`.
 
 ## File
 

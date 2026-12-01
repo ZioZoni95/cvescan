@@ -139,14 +139,28 @@ func (a *App) PreviewHost() (*scan.HostPlan, error) {
 	return a.hostPlan, err
 }
 
-// HostOutcome: cosa è stato aggiornato sul PC e il confronto prima/dopo.
+// HostOutcome: cosa è cambiato sul PC e il confronto prima/dopo.
 type HostOutcome struct {
-	Updated int         `json:"updated"`
+	Updated int         `json:"updated"` // pacchetti toccati
+	Removed bool        `json:"removed"`
 	Reboot  bool        `json:"reboot"`
 	Delta   *scan.Delta `json:"delta"`
 }
 
 func (a *App) ApplyHost() (HostOutcome, error) {
+	return a.hostChange(func(p *scan.HostPlan, log func(string)) (int, error) { return len(p.Upgrades), p.Apply(log) })
+}
+
+func (a *App) RemoveOldKernels() (HostOutcome, error) {
+	out, err := a.hostChange(func(p *scan.HostPlan, log func(string)) (int, error) {
+		return len(p.RemovePkgs), p.RemoveOldKernels(log)
+	})
+	out.Removed = true
+	return out, err
+}
+
+// hostChange esegue una modifica del PC già vista in anteprima, poi riscansiona e confronta.
+func (a *App) hostChange(change func(*scan.HostPlan, func(string)) (int, error)) (HostOutcome, error) {
 	var out HostOutcome
 	before, log, err := a.start(scan.Host)
 	if err != nil {
@@ -159,17 +173,17 @@ func (a *App) ApplyHost() (HostOutcome, error) {
 	}
 	a.hostPlan = nil
 	a.installing.Store(true)
-	err = p.Apply(log)
+	n, err := change(p, log)
 	a.installing.Store(false)
 	if err != nil {
 		return out, err
 	}
-	out.Updated = len(p.Upgrades)
+	out.Updated = n
 	_, statErr := os.Stat("/var/run/reboot-required")
 	out.Reboot = statErr == nil
 	out.Delta, err = a.verify(before, scan.Host, log)
 	if err != nil {
-		err = fmt.Errorf("pacchetti aggiornati, ma la verifica non è riuscita (premi «Riscansiona»): %w", err)
+		err = fmt.Errorf("pacchetti modificati, ma la verifica non è riuscita (premi «Riscansiona»): %w", err)
 	}
 	return out, err
 }

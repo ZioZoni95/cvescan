@@ -46,6 +46,7 @@
     <div class="seg" id="nsource"></div>
     <label class="toggle"><input type="checkbox" id="nmine"><span></span>Solo quelli che mi riguardano</label>
     <div class="spacer"></div>
+    <label class="toggle" title="Controlla ogni 30 minuti con un timer systemd e mostra una notifica per i bollettini nuovi"><input type="checkbox" id="nbg"><span></span>Avvisami anche ad app chiusa</label>
     <span class="muted" id="nupdated"></span>
     <label class="search"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
       <input id="nq" placeholder="Cerca titolo, CVE, prodotto" spellcheck="false"><kbd>/</kbd></label>
@@ -91,7 +92,7 @@
         <h3>Aggiorna questo PC</h3>
         <ol><li><b>Anteprima</b>: chiede ad apt quali pacchetti cambierebbero. Non modifica nulla.</li>
           <li>Controlli l'elenco e confermi; il sistema ti chiede la password.</li>
-          <li>cvescan riscansiona e confronta. Nessun pacchetto viene rimosso.</li></ol>
+          <li>cvescan riscansiona e confronta. L'aggiornamento non rimuove pacchetti; i vecchi kernel si tolgono solo con una conferma a parte.</li></ol>
         <p class="muted">Controlla solo i pacchetti apt: snap, flatpak, pip e npm sono esclusi.</p>
         <div class="dirrow"><button class="btn primary job" id="hostpreview">Anteprima</button>
           <button class="btn job" id="hostrefresh" title="apt-get update: chiede la password">Aggiorna elenco pacchetti</button></div>

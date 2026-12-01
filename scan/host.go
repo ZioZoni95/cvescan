@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -59,10 +60,11 @@ type HostUpgrade struct {
 type HostPlan struct {
 	Upgrades []HostUpgrade `json:"upgrades"`
 	Missing  []string      `json:"missing"` // hanno una CVE con fix ma apt non propone un aggiornamento
-	// kernel installati ma non in uso con CVE: si correggono solo rimuovendoli, e cvescan non rimuove nulla
+	// kernel più vecchi di quello in uso con CVE: si correggono solo rimuovendoli, con una conferma a parte
 	OldKernels []string `json:"oldKernels"`
-	RemoveCmd  string   `json:"removeCmd"`
-	targets  []string
+	RemovePkgs []string `json:"removePkgs"`
+	RemoveNote string   `json:"removeNote"` // perché non si possono rimuovere da qui
+	targets    []string
 }
 
 var (
@@ -88,20 +90,30 @@ func hostTargets(r *Result, status string) []string {
 	return targets
 }
 
-// splitOldKernels separa i pacchetti di kernel diversi da quello in uso (running) e propone come toglierli.
+// olderKernel: version (7.0.0-43) è precedente a quella in uso (7.0.0-44-generic).
+func olderKernel(version, running string) bool {
+	nums := func(s string) (n []int) {
+		for _, d := range digits.FindAllString(s, 4) {
+			x, _ := strconv.Atoi(d)
+			n = append(n, x)
+		}
+		return
+	}
+	r := nums(running)
+	return len(r) == 4 && slices.Compare(nums(version), r) < 0
+}
+
+// splitOldKernels separa i pacchetti dei kernel precedenti a quello in uso (running).
 func splitOldKernels(p *HostPlan, running, status string) {
 	old, rest := map[string]bool{}, []string{}
 	for _, name := range p.Missing {
-		if m := kernelVer.FindStringSubmatch(name); m != nil && running != "" && !strings.HasPrefix(running, m[1]+"-") {
+		if m := kernelVer.FindStringSubmatch(name); m != nil && olderKernel(m[1], running) {
 			old[m[1]] = true
 		} else {
 			rest = append(rest, name)
 		}
 	}
 	p.Missing, p.OldKernels = rest, sortedKeys(old)
-	if len(old) == 0 {
-		return
-	}
 	bins := map[string]bool{}
 	for _, f := range dpkgPackages(status) {
 		for bin := range f {
@@ -110,7 +122,45 @@ func splitOldKernels(p *HostPlan, running, status string) {
 			}
 		}
 	}
-	p.RemoveCmd = "sudo apt-get remove " + strings.Join(sortedKeys(bins), " ")
+	p.RemovePkgs = sortedKeys(bins)
+}
+
+// checkRemoval: la simulazione deve togliere solo i pacchetti elencati e non installare nulla.
+func checkRemoval(out string, want []string) error {
+	for l := range strings.SplitSeq(out, "\n") {
+		f := strings.Fields(l)
+		if len(f) < 2 {
+			continue
+		}
+		name, _, _ := strings.Cut(f[1], ":")
+		switch {
+		case f[0] == "Inst":
+			return errors.New("apt installerebbe anche " + name)
+		case (f[0] == "Remv" || f[0] == "Purg") && !slices.Contains(want, name):
+			return errors.New("apt rimuoverebbe anche " + name)
+		}
+	}
+	return nil
+}
+
+func simulateRemoval(pkgs []string, log func(string)) error {
+	out, err := runIn("", log, "env", append([]string{"LC_ALL=C", "apt-get", "-s", "remove"}, pkgs...)...)
+	if err != nil {
+		return err
+	}
+	return checkRemoval(out, pkgs)
+}
+
+// RemoveOldKernels rimuove i pacchetti mostrati in anteprima.
+func (p *HostPlan) RemoveOldKernels(log func(string)) error {
+	if len(p.RemovePkgs) == 0 || p.RemoveNote != "" {
+		return errors.New("nessun kernel da rimuovere")
+	}
+	if err := simulateRemoval(p.RemovePkgs, log); err != nil {
+		return err
+	}
+	_, err := runIn("", log, "pkexec", append([]string{"env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "remove", "-y"}, p.RemovePkgs...)...)
+	return err
 }
 
 func parseSimulation(out string) ([]HostUpgrade, error) {
@@ -144,7 +194,7 @@ func PreviewHost(r *Result, log func(string)) (*HostPlan, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &HostPlan{Missing: []string{}, OldKernels: []string{}, Upgrades: []HostUpgrade{}, targets: hostTargets(r, string(status))}
+	p := &HostPlan{Missing: []string{}, OldKernels: []string{}, RemovePkgs: []string{}, Upgrades: []HostUpgrade{}, targets: hostTargets(r, string(status))}
 	if len(p.targets) == 0 {
 		return p, nil
 	}
@@ -163,6 +213,11 @@ func PreviewHost(r *Result, log func(string)) (*HostPlan, error) {
 	}
 	running, _ := os.ReadFile(filepath.Join(hostRoot, "proc/sys/kernel/osrelease"))
 	splitOldKernels(p, strings.TrimSpace(string(running)), string(status))
+	if len(p.RemovePkgs) > 0 {
+		if err := simulateRemoval(p.RemovePkgs, log); err != nil {
+			p.RemoveNote = err.Error()
+		}
+	}
 	return p, nil
 }
 

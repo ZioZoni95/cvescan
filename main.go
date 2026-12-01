@@ -4,6 +4,7 @@
 //	cvescan <immagine>       TUI, con l'immagine scansionata subito
 //	cvescan <img> > out.json output JSON quando stdout non è un terminale (per la CI)
 //	cvescan gui              GUI desktop (binario compilato con -tags gui)
+//	cvescan notify           scarica i bollettini e notifica quelli nuovi (usato dal timer)
 package main
 
 import (
@@ -29,6 +30,12 @@ func main() {
 			fail("questo binario è senza GUI: compila con  make gui")
 		}
 		if err := runGUI(scan.NewScanner()); err != nil {
+			fail(err.Error())
+		}
+		return
+	}
+	if len(args) > 0 && args[0] == "notify" {
+		if err := scan.NewScanner().FetchBulletins(); err != nil {
 			fail(err.Error())
 		}
 		return
