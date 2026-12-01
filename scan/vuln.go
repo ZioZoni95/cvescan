@@ -27,7 +27,7 @@ func SevIndex(s string) int {
 // urgency del Debian security tracker -> severità (stessa scelta di Trivy: il vendor prevale sul CVSS)
 var debianUrgency = map[string]string{"unimportant": "LOW", "low": "LOW", "medium": "MEDIUM", "high": "HIGH"}
 
-const osvURL = "https://api.osv.dev/v1"
+var osvURL = "https://api.osv.dev/v1" // var: i test la puntano a un server finto
 
 var httpc = &http.Client{Timeout: 60 * time.Second}
 
@@ -81,6 +81,7 @@ type Info struct {
 	Ecosystems []string `json:"ecosystems"`
 	Packages   int      `json:"packages"`
 	Time       string   `json:"time"`
+	Paged      bool     `json:"paged,omitempty"` // letta con tutte le pagine di OSV
 	PkgManager string   `json:"pkg_manager,omitempty"`
 }
 
@@ -234,7 +235,20 @@ func post(url string, body, out any) error {
 	return json.NewDecoder(resp.Body).Decode(out)
 }
 
-func getVuln(id string) (*osvVuln, error) {
+func getVuln(id string) (v *osvVuln, err error) {
+	for try := 0; try < 3; try++ {
+		if v, err = getVulnOnce(id); err == nil {
+			return v, nil
+		}
+		if strings.HasSuffix(err.Error(), "HTTP 404") {
+			break
+		}
+		time.Sleep(time.Duration(try+1) * time.Second)
+	}
+	return nil, err
+}
+
+func getVulnOnce(id string) (*osvVuln, error) {
 	resp, err := httpc.Get(osvURL + "/vulns/" + id)
 	if err != nil {
 		return nil, err
@@ -273,6 +287,64 @@ func fetchAll(ids []string, strict bool) (map[string]*osvVuln, error) {
 	return out, firstErr
 }
 
+// queryOSV restituisce, per ogni pacchetto, gli ID delle sue vulnerabilità, seguendo tutte le pagine
+// (OSV ne dà al massimo 1000 per volta: il kernel Linux ne ha migliaia).
+func queryOSV(keys []Pkg) ([][]string, error) {
+	type q struct {
+		Package struct {
+			Name      string `json:"name"`
+			Ecosystem string `json:"ecosystem"`
+		} `json:"package"`
+		Version   string `json:"version"`
+		PageToken string `json:"page_token,omitempty"`
+	}
+	out := make([][]string, len(keys))
+	tokens := make([]string, len(keys))
+	todo := make([]int, len(keys))
+	for i := range keys {
+		todo[i] = i
+	}
+	for page := 0; len(todo) > 0; page++ {
+		if page > 100 {
+			return nil, fmt.Errorf("OSV: troppe pagine di risultati")
+		}
+		var next []int
+		for i := 0; i < len(todo); i += 1000 {
+			chunk := todo[i:min(i+1000, len(todo))]
+			qs := make([]q, len(chunk))
+			for j, k := range chunk {
+				qs[j].Package.Name, qs[j].Package.Ecosystem = keys[k].Name, keys[k].Eco
+				qs[j].Version, qs[j].PageToken = keys[k].Version, tokens[k]
+			}
+			var resp struct {
+				Results []struct {
+					Vulns []struct {
+						ID string `json:"id"`
+					} `json:"vulns"`
+					NextPageToken string `json:"next_page_token"`
+				} `json:"results"`
+			}
+			if err := post(osvURL+"/querybatch", map[string]any{"queries": qs}, &resp); err != nil {
+				return nil, err
+			}
+			if len(resp.Results) != len(chunk) {
+				return nil, fmt.Errorf("OSV: risposta incompleta")
+			}
+			for j, r := range resp.Results {
+				k := chunk[j]
+				for _, v := range r.Vulns {
+					out[k] = append(out[k], v.ID)
+				}
+				if tokens[k] = r.NextPageToken; r.NextPageToken != "" {
+					next = append(next, k)
+				}
+			}
+		}
+		todo = next
+	}
+	return out, nil
+}
+
 // Scan esegue la scansione completa di un'immagine. log riceve i messaggi di avanzamento.
 func Scan(image string, log func(string)) (*Result, error) {
 	log("Estraggo " + image + " ...")
@@ -285,7 +357,7 @@ func Scan(image string, log func(string)) (*Result, error) {
 	for k := range pkgs {
 		ecoSet[k.Eco] = true
 	}
-	info := Info{Image: image, OS: osr["PRETTY_NAME"], Packages: len(pkgs), Time: time.Now().Format("2006-01-02 15:04:05")}
+	info := Info{Paged: true, Image: image, OS: osr["PRETTY_NAME"], Packages: len(pkgs), Time: time.Now().Format("2006-01-02 15:04:05")}
 	if info.OS == "" {
 		info.OS = "sconosciuto"
 	}
@@ -318,35 +390,14 @@ func Scan(image string, log func(string)) (*Result, error) {
 		pkg Pkg
 		id  string
 	}
+	found, err := queryOSV(keys)
+	if err != nil {
+		return nil, err
+	}
 	var hits []hit
-	// shortcut: ignora next_page_token per pacchetti con >1000 vuln (mai visto in pratica)
-	for i := 0; i < len(keys); i += 1000 {
-		chunk := keys[i:min(i+1000, len(keys))]
-		type q struct {
-			Package struct {
-				Name      string `json:"name"`
-				Ecosystem string `json:"ecosystem"`
-			} `json:"package"`
-			Version string `json:"version"`
-		}
-		qs := make([]q, len(chunk))
-		for j, k := range chunk {
-			qs[j].Package.Name, qs[j].Package.Ecosystem, qs[j].Version = k.Name, k.Eco, k.Version
-		}
-		var resp struct {
-			Results []struct {
-				Vulns []struct {
-					ID string `json:"id"`
-				} `json:"vulns"`
-			} `json:"results"`
-		}
-		if err := post(osvURL+"/querybatch", map[string]any{"queries": qs}, &resp); err != nil {
-			return nil, err
-		}
-		for j, r := range resp.Results {
-			for _, v := range r.Vulns {
-				hits = append(hits, hit{chunk[j], v.ID})
-			}
+	for i, ids := range found {
+		for _, id := range ids {
+			hits = append(hits, hit{keys[i], id})
 		}
 	}
 	idSet := map[string]bool{}

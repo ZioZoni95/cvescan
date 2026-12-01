@@ -7,7 +7,7 @@ const SEVLBL = { CRITICAL: 'Critical', HIGH: 'High', MEDIUM: 'Medium', LOW: 'Low
 
 const S = {
   news: null, nsource: '', nmine: false, nq: '', nrows: [], nbusy: false, byCve: {},
-  view: 'dash', ov: null, dashSig: '',
+  view: 'over', ov: null, sum: null, sumSig: '', dashSig: '',
   iq: '', ifilter: 'all', isort: { k: 'risk', asc: false },
   sel: '', detail: null, detSig: '',
   sevf: '', fixonly: false, showacc: false, fix: {}, vq: '', tab: 'vulns', vsort: { k: 'sev', asc: false }, rows: [], open: -1,
@@ -48,6 +48,7 @@ function renderTop() {
   if (o.stale) t += ` · ${o.stale} obsolete`;
   $('topstats').textContent = t;
   $('crumbs').innerHTML = S.view === 'detail' ? `<i>/</i><b>${esc(S.sel)}</b>` : '';
+  $('nav-over').classList.toggle('on', S.view === 'over');
   $('nav-dash').classList.toggle('on', S.view === 'dash' || S.view === 'detail');
   $('nav-fixed').classList.toggle('on', S.view === 'fixed');
   $('fixedcount').textContent = fixedImages().length || '';
@@ -79,15 +80,6 @@ function renderDash() {
   const sig = JSON.stringify([o, S.iq, S.ifilter, S.isort]);
   if (sig === S.dashSig) return;
   S.dashSig = sig;
-
-  const withSev = (s) => o.images.filter((r) => r.sev[s] > 0).length;
-  const todo = o.images.filter((r) => r.state === 'new' || r.stale).length;
-  $('kpis').innerHTML = [
-    ['Immagini locali', `${o.total}<small>${o.scanned} scansionate</small>`, ''],
-    ['Con vulnerabilità Critical', withSev('CRITICAL'), 'CRITICAL'],
-    ['Con vulnerabilità High', withSev('HIGH'), 'HIGH'],
-    ['Da scansionare o obsolete', todo, ''],
-  ].map(([l, v, s]) => `<div class="kpi"><div class="label">${s ? `<span class="dot b-${s}"></span>` : ''}${l}</div><div class="value">${v}</div></div>`).join('');
 
   $('ifilter').innerHTML = IFILTERS.map(([k, l, f]) =>
     `<button data-f="${k}" class="${S.ifilter === k ? 'on' : ''}">${l} <span class="n">${o.images.filter(f).length}</span></button>`).join('');
@@ -147,20 +139,24 @@ $('iq').addEventListener('input', (e) => { S.iq = e.target.value; renderDash(); 
 
 /* ---------- dettaglio immagine ---------- */
 
-function showDash() {
-  S.view = 'dash'; S.dashSig = '';
+const VIEWS = ['over', 'dash', 'detail', 'fixed', 'news'];
+function switchView(view) {
+  S.view = view;
   closeDrawer();
-  $('detail').hidden = true; $('news').hidden = true; $('fixed').hidden = true; $('dash').hidden = false;
+  for (const v of VIEWS) $(v).hidden = v !== view;
+}
+
+function showDash() {
+  switchView('dash');
+  S.dashSig = '';
   renderTop(); renderDash();
 }
 
 async function showDetail(name) {
-  S.view = 'detail'; S.sel = name; S.detSig = ''; S.sevf = ''; S.vq = ''; S.fixonly = false; S.showacc = false; S.open = -1;
+  switchView('detail'); S.sel = name; S.detSig = ''; S.sevf = ''; S.vq = ''; S.fixonly = false; S.showacc = false; S.open = -1;
   $('vq').value = ''; $('fixonly').checked = false; $('showacc').checked = false;
   $('fixdir').value = '';
   suggestDir(name);
-  closeDrawer();
-  $('dash').hidden = true; $('news').hidden = true; $('fixed').hidden = true; $('detail').hidden = false;
   document.querySelector('.tabs [data-tab="vulns"]').click();
   renderTop();
   await loadDetail();
@@ -580,6 +576,58 @@ $('fixout').addEventListener('click', (e) => {
   }
 });
 
+/* ---------- panoramica ---------- */
+
+// il riepilogo costa: si ricalcola solo quando cambia una scansione o l'elenco
+async function renderOverview() {
+  if (!S.ov) return;
+  const sig = JSON.stringify([S.ov.images.map((r) => [r.name, r.time, r.cves]), S.news?.items.length]);
+  if (sig === S.sumSig) return;
+  S.sumSig = sig;
+  const m = await A().Summary();
+  const own = S.ov.images.filter((r) => !FIXTAG.test(r.name));
+  const critical = own.filter((r) => r.sev.CRITICAL > 0).length;
+  const mine = S.news ? S.news.items.filter((b) => imagesOf(b).length).length : null;
+  const todo = S.ov.images.filter((r) => r.state === 'new' || r.stale).length;
+  const n = (x) => x.toLocaleString('it-IT');
+  const pct = m.cves ? Math.round((m.fixable / m.cves) * 100) : 0;
+  const kpi = (label, value, note, go) => `<button class="kpi" data-go="${go}"><span class="label">${label}</span><span class="value">${value}</span><span class="note">${note}</span></button>`;
+  const worst = own.filter((r) => (r.sev.CRITICAL || 0) + (r.sev.HIGH || 0) > 0)
+    .sort((a, b) => (b.sev.CRITICAL || 0) - (a.sev.CRITICAL || 0) || (b.sev.HIGH || 0) - (a.sev.HIGH || 0)).slice(0, 10);
+  const maxImg = Math.max(1, ...worst.map((r) => (r.sev.CRITICAL || 0) + (r.sev.HIGH || 0)));
+  const maxUp = Math.max(1, ...m.top.map((u) => u.cves));
+  const seg = (sev, v, total) => (v ? `<i class="b-${sev}" style="width:${(v / total) * 100}%" title="${SEVLBL[sev]}: ${n(v)}"></i>` : '');
+  $('over').innerHTML = `
+    <section class="kpis">
+      ${kpi('CVE distinte', n(m.cves), `in ${m.images} immagini scansionate`, 'dash')}
+      ${kpi('Correggibili', n(m.fixable), `${pct}% del totale`, 'dash')}
+      ${kpi('Immagini con Critical', n(critical), `su ${own.length}`, 'risk')}
+      ${kpi('Bollettini che ti riguardano', mine === null ? '–' : n(mine), todo ? `${todo} immagini da riscansionare` : 'scansioni aggiornate', 'news')}
+    </section>
+    <section class="card block"><h3>CVE distinte per severità</h3>
+      <div class="sevbar">${SEVS.map((s) => seg(s, m.bySev[s] || 0, m.cves || 1)).join('')}</div>
+      <div class="legend">${SEVS.map((s) => `<span><i class="dot b-${s}"></i>${SEVLBL[s]} <b>${n(m.bySev[s] || 0)}</b></span>`).join('')}</div>
+    </section>
+    <div class="overgrid">
+      <section class="card block"><h3>Immagini più a rischio</h3><p class="muted">Critical e High per immagine. Clic per aprirla.</p>
+        <ul class="bars">${worst.map((r) => `<li><button data-img="${esc(r.name)}" title="${esc(r.name)}"><span class="blabel mono">${esc(worst.filter((x) => x.short === r.short).length > 1 ? r.name : r.short)}</span>
+          <span class="track"><span style="width:${(((r.sev.CRITICAL || 0) + (r.sev.HIGH || 0)) / maxImg) * 100}%">${seg('CRITICAL', r.sev.CRITICAL, (r.sev.CRITICAL || 0) + (r.sev.HIGH || 0))}${seg('HIGH', r.sev.HIGH, (r.sev.CRITICAL || 0) + (r.sev.HIGH || 0))}</span></span>
+          <span class="bval"><b>${n(r.sev.CRITICAL || 0)}</b> C · <b>${n(r.sev.HIGH || 0)}</b> H</span></button></li>`).join('') || '<li class="muted">Nessuna immagine con Critical o High.</li>'}</ul></section>
+      <section class="card block"><h3>Aggiornamenti che risolvono di più</h3><p class="muted">CVE correggibili per pacchetto, su tutte le immagini.${m.top.some((u) => u.pkg === 'linux') ? ' «linux» sono file per compilare, non un kernel in esecuzione.' : ''}</p>
+        <ul class="bars">${m.top.map((u) => `<li><div title="${esc(u.pkg)} · la peggiore: ${SEVLBL[u.sev]}"><span class="blabel mono">${esc(u.go && u.pkg === 'stdlib' ? 'Go (stdlib)' : u.pkg === 'linux' ? 'linux (header kernel)' : u.pkg)}</span>
+          <span class="track"><span class="one" style="width:${(u.cves / maxUp) * 100}%"></span></span>
+          <span class="bval"><b>${n(u.cves)}</b> CVE · ${u.images} img</span></div></li>`).join('') || '<li class="muted">Niente da aggiornare.</li>'}</ul></section>
+    </div>`;
+}
+
+$('over').addEventListener('click', (e) => {
+  const img = e.target.closest('[data-img]');
+  if (img) return showDetail(img.dataset.img);
+  const go = e.target.closest('[data-go]')?.dataset.go;
+  if (go === 'news') return showNews();
+  if (go) { S.ifilter = go === 'risk' ? 'risk' : 'all'; showDash(); }
+});
+
 /* ---------- immagini corrette ---------- */
 
 const FIXTAG = /-(patched|cvefix)$/;
@@ -609,9 +657,7 @@ function renderFixed() {
 }
 
 function showFixed() {
-  S.view = 'fixed';
-  closeDrawer();
-  $('dash').hidden = true; $('detail').hidden = true; $('news').hidden = true; $('fixed').hidden = false;
+  switchView('fixed');
   renderTop(); renderFixed();
 }
 $('nav-fixed').onclick = showFixed;
@@ -636,6 +682,7 @@ function setNews(n) {
   $('newscount').textContent = mine || '';
   $('nav-news').title = mine ? `${mine} bollettini riguardano le tue immagini` : '';
   if (S.view === 'news') renderNews();
+  if (S.view === 'over') renderOverview();
 }
 
 async function loadNews(refresh) {
@@ -655,9 +702,7 @@ async function loadNews(refresh) {
 }
 
 function showNews() {
-  S.view = 'news';
-  closeDrawer();
-  $('dash').hidden = true; $('detail').hidden = true; $('fixed').hidden = true; $('news').hidden = false;
+  switchView('news');
   renderTop(); renderNews();
   loadNews(false);
 }
@@ -714,6 +759,7 @@ function openBulletin(b) {
 }
 
 $('nav-dash').onclick = showDash;
+$('nav-over').onclick = () => { switchView('over'); S.sumSig = ''; renderTop(); renderOverview(); };
 $('nav-news').onclick = showNews;
 $('nrefresh').onclick = () => loadNews(true);
 $('nq').addEventListener('input', (e) => { S.nq = e.target.value; renderNews(); });
@@ -753,7 +799,7 @@ document.addEventListener('keydown', (e) => {
     if (S.view === 'detail') return showDash();
   }
   if (typing) return;
-  if (e.key === '/') { e.preventDefault(); $({ dash: 'iq', news: 'nq', detail: 'vq' }[S.view]).focus(); }
+  if (e.key === '/') { e.preventDefault(); $({ dash: 'iq', news: 'nq', detail: 'vq' }[S.view])?.focus(); }
   if (S.view === 'detail' && !$('drawer').hidden && (e.key === 'ArrowDown' || e.key === 'j')) { e.preventDefault(); openDrawer(Math.min(S.open + 1, S.rows.length - 1)); }
   if (S.view === 'detail' && !$('drawer').hidden && (e.key === 'ArrowUp' || e.key === 'k')) { e.preventDefault(); openDrawer(Math.max(S.open - 1, 0)); }
 });
@@ -763,6 +809,7 @@ document.addEventListener('keydown', (e) => {
 async function poll() {
   try { S.ov = await A().Overview(); } catch { return; }
   renderTop();
+  if (S.view === 'over') return renderOverview();
   if (S.view === 'dash') return renderDash();
   if (S.view === 'news') return;
   if (S.view === 'fixed') return renderFixed();

@@ -338,3 +338,27 @@ summary .add { color: var(--ok); } summary .del { color: var(--critical); }
 .fixgrid.stacked { grid-template-columns: 1fr; }
 .tagin { width: 100%; font: 12px var(--mono); padding: 4px 8px; }
 #btable tbody tr { cursor: default; }
+
+/* panoramica */
+#over { overflow: auto; }
+#over > * { flex: none; }
+button.kpi { text-align: left; display: flex; flex-direction: column; font: inherit; color: var(--text); cursor: pointer; }
+button.kpi:hover { border-color: var(--accent); }
+.kpi .note { color: var(--muted); font-size: 12px; }
+.sevbar { display: flex; gap: 2px; height: 14px; margin: 12px 0 10px; border-radius: 4px; overflow: hidden; }
+.sevbar i { min-width: 3px; }
+.legend { display: flex; flex-wrap: wrap; gap: 18px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 7px; }
+.legend b { color: var(--text); font-variant-numeric: tabular-nums; }
+.overgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+.bars { list-style: none; margin: 10px 0 0; padding: 0; }
+.bars li > * { display: grid; grid-template-columns: minmax(0, 40%) 1fr 120px; align-items: center; gap: 12px; width: 100%; padding: 6px 4px; background: none; border: 0; border-radius: 6px; color: var(--text); font: inherit; text-align: left; }
+.bars button { cursor: pointer; }
+.bars li > *:hover { background: var(--hover); }
+.blabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.track { height: 8px; }
+.track > span { display: flex; gap: 2px; height: 100%; border-radius: 0 4px 4px 0; overflow: hidden; }
+.track > span.one { background: var(--accent); }
+.bval { color: var(--muted); font-size: 12px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bval b { color: var(--text); }
+@media (max-width: 1100px) { .overgrid { grid-template-columns: 1fr; } }

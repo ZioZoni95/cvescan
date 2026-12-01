@@ -119,6 +119,9 @@ func (a *App) verify(before *scan.Result, tag string, log func(string)) (*scan.D
 	if err != nil {
 		return nil, err
 	}
+	if st := a.sc.State(tag); st.Result != nil {
+		after = st.Result // con le CVE accettate segnate, come "before"
+	}
 	d := scan.Compare(before, after)
 	return &d, nil
 }

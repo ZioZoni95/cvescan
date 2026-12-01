@@ -119,6 +119,8 @@ func (a *App) Image(name string) Detail {
 	return d
 }
 
+func (a *App) Summary() scan.Summary { return a.sc.Summary() }
+
 func (a *App) Scan(name string) { a.sc.Start(name) }
 func (a *App) ScanAll() int     { return a.sc.StartAll() }
 func (a *App) Refresh() error   { return a.sc.Refresh() }

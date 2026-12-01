@@ -9,7 +9,7 @@
 <body>
 <header class="top">
   <div class="brand"><img src="icon.svg" alt=""><span>cvescan</span></div>
-  <div class="seg nav"><button id="nav-dash" class="on">Immagini</button><button id="nav-fixed">Immagini corrette <span class="n" id="fixedcount"></span></button><button id="nav-news">Bollettini <span class="n" id="newscount"></span></button></div>
+  <div class="seg nav"><button id="nav-over" class="on">Panoramica</button><button id="nav-dash">Immagini</button><button id="nav-fixed">Immagini corrette <span class="n" id="fixedcount"></span></button><button id="nav-news">Bollettini <span class="n" id="newscount"></span></button></div>
   <nav class="crumbs" id="crumbs"></nav>
   <div class="spacer"></div>
   <span class="topstats" id="topstats"></span>
@@ -22,8 +22,9 @@
     <svg viewBox="0 0 16 16"><path d="M2.5 3.5 8 8l-5.5 4.5zM8 3.5 13.5 8 8 12.5z" class="fill"/></svg>Scansiona tutte</button>
 </header>
 
-<main id="dash" class="view">
-  <section class="kpis" id="kpis"></section>
+<main id="over" class="view"></main>
+
+<main id="dash" class="view" hidden>
   <div class="toolbar">
     <label class="search"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
       <input id="iq" placeholder="Cerca immagine" spellcheck="false"><kbd>/</kbd></label>
@@ -63,7 +64,7 @@
     <button class="btn primary" id="rescan"><svg viewBox="0 0 16 16"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3"/></svg><span>Riscansiona</span></button>
   </div>
   <div class="meta" id="dmeta"></div>
-  <div class="banner" id="dstale" hidden>L'immagine è stata ricostruita dopo l'ultima scansione: i risultati potrebbero non essere aggiornati.</div>
+  <div class="banner" id="dstale" hidden>I risultati non sono aggiornati (immagine ricostruita, o scansione incompleta di una versione precedente di cvescan): premi «Riscansiona».</div>
 
   <div id="dbody">
     <div class="callout" id="fixcall"><span id="fixcalltext"></span><div class="spacer"></div><button class="btn primary" data-act="gofix">Correggi le CVE</button></div>

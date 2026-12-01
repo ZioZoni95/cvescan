@@ -122,7 +122,7 @@ func (s *Scanner) State(image string) State {
 	st, scanning := s.status[image]
 	r := applyIgnores(s.results[image], s.ignores)
 	return State{Result: r, Err: s.errs[image], Status: st, Scanning: scanning,
-		Stale: r != nil && s.ids[image] != "" && r.Info.ImageID != "" && r.Info.ImageID != s.ids[image]}
+		Stale: r != nil && (s.ids[image] != "" && r.Info.ImageID != "" && r.Info.ImageID != s.ids[image] || truncated(r))}
 }
 
 // Counts: totale immagini, scansionate, in corso, obsolete.
@@ -209,4 +209,19 @@ func Export(r *Result, base string) (string, string, error) {
 		return "", "", err
 	}
 	return j, p, os.WriteFile(p, []byte(strings.Join(FixPlan(r), "\n")+"\n"), 0o644)
+}
+
+// truncated: scansioni salvate prima di seguire le pagine di OSV, con un pacchetto fermo a 1000 risultati.
+func truncated(r *Result) bool {
+	if r.Info.Paged || len(r.Vulns) < 1000 {
+		return false
+	}
+	n := map[[2]string]int{}
+	for _, v := range r.Vulns {
+		k := [2]string{v.Pkg, v.Ver}
+		if n[k]++; n[k] >= 1000 {
+			return true
+		}
+	}
+	return false
 }
