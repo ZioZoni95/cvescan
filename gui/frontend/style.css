@@ -325,3 +325,6 @@ summary .add { color: var(--ok); } summary .del { color: var(--critical); }
 .manual { padding: 10px 16px; margin-bottom: 12px; }
 .manual pre { margin: 8px 0 0; max-height: 300px; overflow: auto; font: 12px/1.7 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .manual .cm { color: var(--faint); }
+.deltas { display: flex; gap: 56px; flex-wrap: wrap; }
+.c-ok { color: var(--ok); }
+.idlist { margin-top: 8px; max-height: 180px; overflow: auto; color: var(--muted); line-height: 1.7; }

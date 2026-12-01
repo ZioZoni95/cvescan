@@ -427,6 +427,11 @@ type Delta struct {
 	After  int      `json:"after"`
 	Fixed  []string `json:"fixed"`
 	New    []string `json:"new"`
+
+	FixableBefore int            `json:"fixableBefore"`
+	FixableAfter  int            `json:"fixableAfter"`
+	NewFixable    int            `json:"newFixable"`
+	NewByPkg      map[string]int `json:"newByPkg"` // pacchetto -> CVE nuove
 }
 
 func Compare(before, after *Result) Delta {
@@ -449,5 +454,21 @@ func Compare(before, after *Result) Delta {
 			d.New = append(d.New, id)
 		}
 	}
+	d.FixableBefore, d.FixableAfter = before.Stats().Fixable, after.Stats().Fixable
+	d.NewByPkg = map[string]int{}
+	seen, fixable := map[string]bool{}, map[string]bool{}
+	for _, v := range after.Vulns {
+		if a[v.ID] {
+			continue
+		}
+		if v.Fixed != "" {
+			fixable[v.ID] = true
+		}
+		if k := v.Pkg + "\x00" + v.ID; !seen[k] {
+			seen[k] = true
+			d.NewByPkg[v.Pkg]++
+		}
+	}
+	d.NewFixable = len(fixable)
 	return d
 }

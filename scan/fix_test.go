@@ -112,3 +112,12 @@ go: golang.org/x/text@v0.41.0 indirectly requires golang.org/x/sys@v0.47.0, not 
 		t.Fatal("non c'è nulla da alzare")
 	}
 }
+
+func TestCompare(t *testing.T) {
+	before := &Result{Vulns: []Vuln{{ID: "A", Pkg: "x", Fixed: "2"}, {ID: "B", Pkg: "y"}}}
+	after := &Result{Vulns: []Vuln{{ID: "B", Pkg: "y"}, {ID: "C", Pkg: "linux"}, {ID: "C", Pkg: "linux"}}}
+	d := Compare(before, after)
+	if len(d.Fixed) != 1 || len(d.New) != 1 || d.FixableBefore != 1 || d.FixableAfter != 0 || d.NewFixable != 0 || d.NewByPkg["linux"] != 1 {
+		t.Fatalf("%+v", d)
+	}
+}

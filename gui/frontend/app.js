@@ -437,6 +437,18 @@ const STEPS = {
 };
 const elapsed = (t) => { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`; };
 
+function deltaHtml(d) {
+  const pkgs = Object.entries(d.newByPkg).sort((a, b) => b[1] - a[1]);
+  const box = (a, b, label) => `<div class="delta"><span>${a}<small>${label} prima</small></span><b>→</b><span>${b}<small>${label} dopo</small></span></div>`;
+  return `<div>Ho creato <b class="mono">${esc(d.image)}</b> e l'ho riscansionata. L'immagine originale non è cambiata.</div>
+    <div class="deltas">${box(d.fixableBefore, d.fixableAfter, 'CVE correggibili')}${box(d.before, d.after, 'CVE totali')}</div>
+    <div><b class="c-ok">${d.fixed.length}</b> CVE risolte${d.fixableAfter ? `. Ne restano ${d.fixableAfter} correggibili (aprile la nuova immagine per vedere quali)` : ', non resta nulla di correggibile'}.</div>
+    ${d.new.length ? `<div class="banner">${d.new.length} CVE compaiono solo con le versioni nuove: ${pkgs.slice(0, 4).map(([p, n]) => `${n} in ${esc(p)}`).join(', ')}${pkgs.length > 4 ? ', …' : ''}.
+      ${d.newFixable ? `${d.newFixable} hanno già una correzione.` : 'Nessuna ha ancora una correzione.'}${d.newByPkg.linux ? ' «linux» sono gli header del kernel usati per compilare, non un kernel in esecuzione.' : ''}</div>
+      <details><summary>Elenco delle CVE nuove</summary><div class="idlist mono">${d.new.map(esc).join(', ')}</div></details>` : ''}
+    <div><button class="btn primary" data-act="open" data-img="${esc(d.image)}">Apri la nuova immagine</button></div>`;
+}
+
 // stato della correzione in S.fix: sopravvive ai ridisegni, vale solo per l'immagine che l'ha avviata
 function renderFix() {
   const f = S.fix, mine = f.image === S.sel;
@@ -466,10 +478,7 @@ function renderFix() {
   if (mine && f.done && !f.busy) {
     const { applied, delta } = f.done;
     h += `<div class="card outcard"><h3>Fatto</h3>${applied.length ? `<div>File modificati: <span class="mono">${applied.map(esc).join(', ')}</span> (controllali con <span class="mono">git diff</span>)</div>` : ''}
-      ${delta ? `<div class="delta"><span>${delta.before}<small>CVE prima</small></span><b>→</b><span>${delta.after}<small>CVE dopo</small></span></div>
-        <div>${delta.fixed.length} risolte, ${delta.new.length} nuove. La nuova immagine è <span class="mono">${esc(delta.image)}</span>.</div>
-        ${delta.new.length ? `<div class="mono c-HIGH">Nuove: ${delta.new.map(esc).join(', ')}</div>` : ''}
-        <div><button class="btn" data-act="open" data-img="${esc(delta.image)}">Apri la nuova immagine</button></div>` : ''}</div>`;
+      ${delta ? deltaHtml(delta) : ''}</div>`;
   }
   if (mine && f.log.length) h += `<details class="card manual" id="logbox" ${f.showlog ? 'open' : ''}><summary>Dettagli tecnici (comandi eseguiti)</summary><pre>${esc(f.log.join('\n'))}</pre></details>`;
   $('fixout').innerHTML = h;
