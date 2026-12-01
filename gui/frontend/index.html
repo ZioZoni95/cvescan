@@ -9,6 +9,7 @@
 <body>
 <header class="top">
   <div class="brand"><img src="icon.svg" alt=""><span>cvescan</span></div>
+  <div class="seg nav"><button id="nav-dash" class="on">Immagini</button><button id="nav-news">Bollettini <span class="n" id="newscount"></span></button></div>
   <nav class="crumbs" id="crumbs"></nav>
   <div class="spacer"></div>
   <span class="topstats" id="topstats"></span>
@@ -28,6 +29,20 @@
     <span class="muted" id="icount"></span>
   </div>
   <div class="card tablewrap"><table class="grid" id="itable"></table></div>
+</main>
+
+<main id="news" class="view" hidden>
+  <div class="toolbar">
+    <div class="seg" id="nsource"></div>
+    <label class="toggle"><input type="checkbox" id="nmine"><span></span>Solo nelle mie immagini</label>
+    <div class="spacer"></div>
+    <span class="muted" id="nupdated"></span>
+    <label class="search"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
+      <input id="nq" placeholder="Cerca titolo, CVE, prodotto" spellcheck="false"><kbd>/</kbd></label>
+    <button class="btn" id="nrefresh">Aggiorna bollettini</button>
+  </div>
+  <div class="card tablewrap" id="nwrap"><table class="grid" id="ntable"></table></div>
+  <div class="empty" id="nempty" hidden></div>
 </main>
 
 <main id="detail" class="view" hidden>

@@ -6,6 +6,7 @@ const SEVS = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'UNKNOWN'];
 const SEVLBL = { CRITICAL: 'Critical', HIGH: 'High', MEDIUM: 'Medium', LOW: 'Low', UNKNOWN: 'Unknown' };
 
 const S = {
+  news: null, nsource: '', nmine: false, nq: '', nrows: [], nbusy: false, byCve: {},
   view: 'dash', ov: null, dashSig: '',
   iq: '', ifilter: 'all', isort: { k: 'risk', asc: false },
   sel: '', detail: null, detSig: '',
@@ -46,10 +47,9 @@ function renderTop() {
   if (o.running) t += ` · ${o.running} in corso`;
   if (o.stale) t += ` · ${o.stale} obsolete`;
   $('topstats').textContent = t;
-  $('crumbs').innerHTML = S.view === 'dash' ? '<i>/</i><b>Immagini</b>'
-    : `<i>/</i><a id="crumbhome">Immagini</a><i>/</i><b>${esc(S.sel)}</b>`;
-  const h = $('crumbhome');
-  if (h) h.onclick = showDash;
+  $('crumbs').innerHTML = S.view === 'detail' ? `<i>/</i><b>${esc(S.sel)}</b>` : '';
+  $('nav-dash').classList.toggle('on', S.view !== 'news');
+  $('nav-news').classList.toggle('on', S.view === 'news');
 }
 
 /* ---------- dashboard ---------- */
@@ -147,7 +147,7 @@ $('iq').addEventListener('input', (e) => { S.iq = e.target.value; renderDash(); 
 function showDash() {
   S.view = 'dash'; S.dashSig = '';
   closeDrawer();
-  $('detail').hidden = true; $('dash').hidden = false;
+  $('detail').hidden = true; $('news').hidden = true; $('dash').hidden = false;
   renderTop(); renderDash();
 }
 
@@ -155,7 +155,8 @@ async function showDetail(name) {
   S.view = 'detail'; S.sel = name; S.detSig = ''; S.sevf = ''; S.vq = ''; S.fixonly = false; S.showacc = false; S.open = -1;
   $('vq').value = ''; $('fixonly').checked = false; $('showacc').checked = false;
   $('fixdir').value = localStorage.getItem('dir:' + name) || '';
-  $('dash').hidden = true; $('detail').hidden = false;
+  closeDrawer();
+  $('dash').hidden = true; $('news').hidden = true; $('detail').hidden = false;
   renderTop();
   await loadDetail();
   renderFix();
@@ -240,7 +241,7 @@ function renderVulns() {
     <th>Installata</th><th>Fix</th>${th('cvss', 'CVSS', 'num')}<th>Descrizione</th></tr></thead><tbody>`;
   S.rows.forEach((v, i) => {
     h += `<tr data-i="${i}" class="${i === S.open ? 'sel' : ''} ${v.ignored ? 'acc' : ''}"><td><span class="sev-badge sev-${v.sev}">${SEVLBL[v.sev]}</span></td>
-      <td class="mono">${esc(v.id)}</td><td title="${esc(v.pkg)}">${esc(v.pkg)}</td><td class="ver" title="${esc(v.ver)}">${esc(v.ver)}</td>
+      <td class="mono" title="${esc(v.id)}">${esc(v.id)}${bulletinTag(v)}</td><td title="${esc(v.pkg)}">${esc(v.pkg)}</td><td class="ver" title="${esc(v.ver)}">${esc(v.ver)}</td>
       <td>${v.fixed ? `<span class="fixed">${esc(v.fixed)}</span>` : '<span class="n0">nessuno</span>'}</td>
       <td class="num">${v.score ? v.score.toFixed(1) : '<span class="n0">–</span>'}</td><td class="muted" title="${esc(v.summary)}">${esc(v.summary)}</td></tr>`;
   });
@@ -308,6 +309,7 @@ function openDrawer(i) {
           <button class="btn" data-act="accept">Accetta</button></div>`}</div>
       ${v.summary && v.details && !norm(v.details).startsWith(norm(v.summary).slice(0, 80)) ? `<div><h3>Sintesi</h3><div class="desc">${esc(v.summary)}</div></div>` : ''}
       <div><h3>Descrizione</h3><div class="desc">${esc(text)}</div></div>
+      ${bulletinsOf(v).length ? `<div><h3>Nei bollettini</h3><ul class="refs">${bulletinsOf(v).map((b) => `<li>${esc(b.source)}${b.poc ? '<span class="tag poc">il bollettino segnala un PoC</span>' : ''} <a data-url="${esc(b.url)}">${esc(b.title)}</a></li>`).join('')}</ul></div>` : ''}
       <div><h3>Trovato in</h3><ul class="where">${(v.where || []).map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>
       ${refs.length ? `<div><h3>Riferimenti</h3><ul class="refs">${refs.map((r) => `<li><a data-url="${esc(r)}">${esc(r)}</a></li>`).join('')}</ul></div>` : ''}
     </div>`;
@@ -324,6 +326,8 @@ function closeDrawer() {
 
 $('drawer').addEventListener('click', (e) => {
   if (e.target.closest('[data-act="close"]')) return closeDrawer();
+  const img = e.target.closest('a[data-img]');
+  if (img) return showDetail(img.dataset.img);
   const v = S.rows[S.open];
   if (e.target.closest('[data-act="accept"]')) {
     return changeAccept('Accept', v.id, S.sel, $('reason').value, $('until').value, $('everywhere').checked);
@@ -406,6 +410,114 @@ $('fixout').addEventListener('click', (e) => {
   if (act === 'rebuild') runFix('Applico, ricostruisco e riscansiono (può richiedere minuti)…', 'done', 'ApplyFix', S.sel, true);
 });
 
+/* ---------- bollettini del cve_bot ---------- */
+
+const cveIds = (v) => [...new Set([v.id, ...(v.aliases || [])].join(' ').match(/CVE-\d{4}-\d+/g) || [])];
+const bulletinsOf = (v) => [...new Set(cveIds(v).flatMap((id) => S.byCve[id] || []))];
+// solo la fonte: il PoC di un bollettino può riguardare un'altra delle CVE che cita
+function bulletinTag(v) {
+  const b = bulletinsOf(v);
+  return b.length ? `<span class="tag">${b.some((x) => x.source === 'ACN') ? 'ACN' : 'NVD'}</span>` : '';
+}
+const imagesOf = (b) => [...new Set(b.cves.flatMap((id) => S.news.local[id] || []))];
+
+function setNews(n) {
+  S.news = n;
+  S.byCve = {};
+  for (const b of n.items) for (const id of b.cves) (S.byCve[id] ||= []).push(b);
+  const mine = n.items.filter((b) => imagesOf(b).length).length;
+  $('newscount').textContent = mine || '';
+  $('nav-news').title = mine ? `${mine} bollettini riguardano le tue immagini` : '';
+  if (S.view === 'news') renderNews();
+}
+
+async function loadNews(refresh) {
+  if (S.nbusy) return;
+  S.nbusy = refresh;
+  if (S.view === 'news') renderNews();
+  try {
+    const n = await A().Bulletins(refresh);
+    S.nbusy = false;
+    setNews(n);
+    if (!refresh && n.stale && n.botDir) await loadNews(true);
+  } catch (e) {
+    S.nbusy = false;
+    toast(String(e), true);
+    if (S.view === 'news') renderNews();
+  }
+}
+
+function showNews() {
+  S.view = 'news';
+  closeDrawer();
+  $('dash').hidden = true; $('detail').hidden = true; $('news').hidden = false;
+  renderTop(); renderNews();
+  loadNews(false);
+}
+
+function renderNews() {
+  const n = S.news;
+  const configured = !!n?.botDir;
+  const empty = !n || !n.items.length;
+  $('nrefresh').disabled = S.nbusy || !configured;
+  $('nupdated').textContent = S.nbusy ? 'Scarico da ACN e NVD…' : n?.updated ? `aggiornati ${rel(n.updated)}` : '';
+  $('nwrap').hidden = empty; $('nempty').hidden = !empty;
+  if (empty) {
+    $('nempty').innerHTML = S.nbusy ? '<h2>Scarico i bollettini</h2><p>Può richiedere qualche minuto: NVD limita le richieste senza chiave.</p><div class="progress"></div>'
+      : !configured ? '<h2>Collega il tuo cve_bot</h2><p>Scegli la cartella del bot: cvescan usa le sue fonti e i suoi filtri, senza inviare nulla su Telegram.</p><button class="btn primary" data-act="botdir">Scegli cartella</button>'
+        : '<h2>Nessun bollettino</h2><p>Premi «Aggiorna bollettini».</p>';
+    $('nsource').innerHTML = '';
+    return;
+  }
+  $('nsource').innerHTML = [['', 'Tutti'], ['ACN', 'ACN'], ['NVD', 'NVD']].map(([k, l]) =>
+    `<button data-s="${k}" class="${S.nsource === k ? 'on' : ''}">${l} <span class="n">${n.items.filter((b) => !k || b.source === k).length}</span></button>`).join('');
+  const q = S.nq.toLowerCase();
+  S.nrows = n.items.filter((b) => (!S.nsource || b.source === S.nsource) && (!S.nmine || imagesOf(b).length) &&
+    (!q || [b.title, b.summary, b.section, ...b.cves, ...b.products.map((p) => p.name)].join(' ').toLowerCase().includes(q)));
+  S.nrows.sort((a, b) => imagesOf(b).length - imagesOf(a).length || b.date.localeCompare(a.date) || SEVS.indexOf(a.sev) - SEVS.indexOf(b.sev));
+  let h = `<colgroup><col style="width:112px"><col style="width:70px"><col><col style="width:170px"><col style="width:70px"><col style="width:105px"><col style="width:160px"></colgroup>
+    <thead><tr><th>Gravità</th><th>Fonte</th><th>Titolo</th><th>Sezione</th><th class="num">CVE</th><th>Data</th><th>Nelle tue immagini</th></tr></thead><tbody>`;
+  S.nrows.forEach((b, i) => {
+    const m = imagesOf(b).length;
+    h += `<tr data-i="${i}"><td><span class="sev-badge sev-${b.sev}">${SEVLBL[b.sev]}</span></td><td class="muted">${b.source}</td>
+      <td title="${esc(b.title)}">${esc(b.title)}${b.poc ? '<span class="tag poc">PoC</span>' : ''}</td><td class="muted">${esc(b.section)}</td>
+      <td class="num">${b.cves.length}</td><td class="muted">${esc(b.date)}</td>
+      <td>${m ? `<span class="state err">${m} ${m === 1 ? 'immagine' : 'immagini'}</span>` : '<span class="n0">–</span>'}</td></tr>`;
+  });
+  if (!S.nrows.length) h += '<tr><td colspan="7" class="muted" style="text-align:center;height:120px">Nessun bollettino corrisponde ai filtri</td></tr>';
+  $('ntable').innerHTML = h + '</tbody>';
+}
+
+function openBulletin(b) {
+  const imgs = imagesOf(b);
+  $('drawer').innerHTML = `<header><div style="flex:1;min-width:0">
+      <span class="sev-badge sev-${b.sev}">${SEVLBL[b.sev]}${b.score ? ` · ${b.score.toFixed(1)}` : ''}</span>${b.poc ? '<span class="tag poc">PoC pubblico</span>' : ''}<h2>${esc(b.title)}</h2></div>
+      <button class="btn icon ghost" data-act="close" title="Chiudi (Esc)"><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></header>
+    <div class="body">
+      <div><h3>Nelle tue immagini</h3>${imgs.length ? `<ul class="refs imgs">${imgs.map((i) => `<li><a data-img="${esc(i)}">${esc(i)}</a><div class="muted">${b.cves.filter((c) => (S.news.local[c] || []).includes(i)).map(esc).join(', ')}</div></li>`).join('')}</ul>`
+        : '<div class="muted">Nessuna scansione locale contiene queste CVE. Le scansioni precedenti al bollettino vanno ripetute.</div>'}</div>
+      <div><h3>Descrizione</h3><div class="desc">${esc(b.summary)}</div>${b.impact ? `<div class="muted">Impatto ACN: ${esc(b.impact)}</div>` : ''}</div>
+      ${b.products.length ? `<div><h3>Prodotti</h3><dl class="fields">${b.products.map((p) => `<dt>${esc(p.name)}</dt><dd>${esc((p.affected || []).join('; '))}${(p.fixed || []).length ? ` → <span class="fixed">${esc(p.fixed.join('; '))}</span>` : ''}</dd>`).join('')}</dl></div>` : ''}
+      <div><h3>CVE</h3><div class="tags">${b.cves.map((c) => `<span>${esc(c)}</span>`).join('')}</div></div>
+      ${/^https?:\/\//.test(b.url) ? `<div><h3>Fonte</h3><ul class="refs"><li><a data-url="${esc(b.url)}">${esc(b.url)}</a></li></ul></div>` : ''}
+    </div>`;
+  S.open = -1;
+  $('drawer').hidden = false;
+  $('scrim').hidden = false;
+}
+
+$('nav-dash').onclick = showDash;
+$('nav-news').onclick = showNews;
+$('nrefresh').onclick = () => loadNews(true);
+$('nq').addEventListener('input', (e) => { S.nq = e.target.value; renderNews(); });
+$('nmine').addEventListener('change', (e) => { S.nmine = e.target.checked; renderNews(); });
+$('nsource').addEventListener('click', (e) => { const b = e.target.closest('button[data-s]'); if (b) { S.nsource = b.dataset.s; renderNews(); } });
+$('ntable').addEventListener('click', (e) => { const tr = e.target.closest('tr[data-i]'); if (tr) openBulletin(S.nrows[+tr.dataset.i]); });
+$('nempty').addEventListener('click', async (e) => {
+  if (!e.target.closest('[data-act="botdir"]')) return;
+  if (await call('PickBotDir')) loadNews(false);
+});
+
 /* ---------- azioni ---------- */
 
 $('back').onclick = showDash;
@@ -424,9 +536,9 @@ document.addEventListener('keydown', (e) => {
     if (S.view === 'detail') return showDash();
   }
   if (typing) return;
-  if (e.key === '/') { e.preventDefault(); $(S.view === 'dash' ? 'iq' : 'vq').focus(); }
-  if (!$('drawer').hidden && (e.key === 'ArrowDown' || e.key === 'j')) { e.preventDefault(); openDrawer(Math.min(S.open + 1, S.rows.length - 1)); }
-  if (!$('drawer').hidden && (e.key === 'ArrowUp' || e.key === 'k')) { e.preventDefault(); openDrawer(Math.max(S.open - 1, 0)); }
+  if (e.key === '/') { e.preventDefault(); $({ dash: 'iq', news: 'nq', detail: 'vq' }[S.view]).focus(); }
+  if (S.view === 'detail' && !$('drawer').hidden && (e.key === 'ArrowDown' || e.key === 'j')) { e.preventDefault(); openDrawer(Math.min(S.open + 1, S.rows.length - 1)); }
+  if (S.view === 'detail' && !$('drawer').hidden && (e.key === 'ArrowUp' || e.key === 'k')) { e.preventDefault(); openDrawer(Math.max(S.open - 1, 0)); }
 });
 
 /* ---------- aggiornamento periodico ---------- */
@@ -435,6 +547,7 @@ async function poll() {
   try { S.ov = await A().Overview(); } catch { return; }
   renderTop();
   if (S.view === 'dash') return renderDash();
+  if (S.view === 'news') return;
   const r = S.ov.images.find((x) => x.name === S.sel);
   const sig = r ? [r.state, r.time, r.status, r.stale, r.error].join('|') : '';
   if (sig !== S.detSig) await loadDetail();
@@ -444,5 +557,7 @@ async function poll() {
   if (!window.go || !window.go.gui) return setTimeout(start, 30); // i binding Wails arrivano dopo il caricamento
   window.runtime?.EventsOn('fixlog', (m) => { if (S.fix.busy) { S.fix.log.push(m); renderFix(); } });
   poll();
+  loadNews(false); // bollettini salvati; se vecchi li riscarica in sottofondo
   setInterval(poll, 1000);
+  setInterval(() => loadNews(true), 30 * 60 * 1000);
 })();

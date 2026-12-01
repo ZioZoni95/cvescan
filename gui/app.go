@@ -37,6 +37,8 @@ type App struct {
 	job          sync.Mutex // una correzione alla volta; protegge preview
 	preview      *scan.FixPreview
 	previewImage string
+
+	botJob sync.Mutex // un solo scaricamento dei bollettini alla volta
 }
 
 // Row è il riepilogo di un'immagine per la dashboard.

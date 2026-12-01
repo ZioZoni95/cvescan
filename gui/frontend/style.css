@@ -259,3 +259,8 @@ table.grid { width: 100%; border-collapse: separate; border-spacing: 0; table-la
 .accept { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .accept textarea { width: 100%; min-height: 60px; resize: vertical; }
 .grid tr.acc td { opacity: .45; }
+
+/* bollettini */
+.tag { display: inline-block; font: 600 10.5px var(--sans); padding: 1px 6px; border-radius: 4px; background: rgba(59,130,246,.16); color: #7eb0ff; margin-left: 6px; }
+.tag.poc { background: rgba(229,72,77,.16); color: var(--critical); }
+.refs.imgs a { font-family: var(--mono); }
