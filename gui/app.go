@@ -10,10 +10,13 @@ import (
 	"fmt"
 	"io/fs"
 	"net/url"
+	"os"
+	"os/signal"
 	"path"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -39,7 +42,9 @@ type App struct {
 	preview      *scan.FixPreview
 	previewImage string
 	hostPlan     *scan.HostPlan
-	installing   atomic.Bool // apt sta modificando il PC: la finestra non si chiude
+	installing   atomic.Bool    // apt sta modificando il PC: la finestra non si chiude
+	quitting     atomic.Bool    // «Esci» dalla barra: chiude davvero
+	signals      chan os.Signal // Wails li trasforma in una normale chiusura: qui si riconoscono
 
 	botJob sync.Mutex // un solo scaricamento dei bollettini alla volta
 }
@@ -161,23 +166,21 @@ func (a *App) OpenURL(u string) {
 
 // Run apre la finestra principale e blocca finché non viene chiusa.
 func Run(sc *scan.Scanner) error {
-	a := &App{sc: sc}
+	a := &App{sc: sc, signals: make(chan os.Signal, 1)}
+	signal.Notify(a.signals, os.Interrupt, syscall.SIGTERM)
 	assets, _ := fs.Sub(frontend, "frontend")
+	stopTray := func() {}
 	return wails.Run(&options.App{
 		Title: "cvescan", Width: 1360, Height: 860, MinWidth: 980, MinHeight: 600,
 		BackgroundColour: &options.RGBA{R: 12, G: 12, B: 14, A: 255},
 		AssetServer:      &assetserver.Options{Assets: assets},
-		OnStartup:        func(ctx context.Context) { a.ctx = ctx },
+		OnStartup:        func(ctx context.Context) { a.ctx = ctx; stopTray = a.startTray(ctx) },
+		OnShutdown:       func(context.Context) { stopTray() },
 		Bind:             []any{a},
-		// chiudere a metà lascerebbe dpkg interrotto
-		OnBeforeClose: func(ctx context.Context) bool {
-			if !a.installing.Load() {
-				return false
-			}
-			runtime.MessageDialog(ctx, runtime.MessageDialogOptions{Type: runtime.WarningDialog, Title: "cvescan",
-				Message: "Aggiornamento del PC in corso: attendi che finisca prima di chiudere."})
-			return true
-		},
+		OnBeforeClose:    a.beforeClose,
+		// riaprire dal menu applicazioni mostra la finestra nascosta, senza un secondo processo
+		SingleInstanceLock: &options.SingleInstanceLock{UniqueId: "it.cvescan.gui",
+			OnSecondInstanceLaunch: func(options.SecondInstanceData) { a.show() }},
 		Linux: &linux.Options{Icon: iconPNG, ProgramName: "cvescan"},
 	})
 }

@@ -900,5 +900,5 @@ async function poll() {
   poll();
   loadNews(false); // bollettini salvati; se vecchi li riscarica in sottofondo
   setInterval(poll, 1000);
-  setInterval(() => { if (S.news?.botDir) loadNews(true); }, 30 * 60 * 1000);
+  window.runtime?.EventsOn('news', () => loadNews(false)); // scaricati dal backend ogni 30 minuti
 })();
