@@ -26,6 +26,10 @@ func (a *App) Accept(id, image, reason, until string, everywhere bool) error {
 
 func (a *App) Unaccept(id, repo string) error { return a.sc.Unaccept(id, repo) }
 
+func (a *App) ProjectDirs(image string) []string {
+	return append([]string{}, scan.ProjectDirs(image)...)
+}
+
 func (a *App) PickDir() (string, error) {
 	return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "Cartella del progetto (Dockerfile / go.mod)"})
 }
@@ -55,6 +59,9 @@ func (a *App) PreviewFix(image, dir string) (*scan.FixPreview, error) {
 	p, err := scan.PreviewFix(r, dir, log)
 	if err == nil {
 		a.preview, a.previewImage = p, image
+		if e := scan.RememberProject(image, p.Dir); e != nil {
+			log("cartella non memorizzata: " + e.Error())
+		}
 	}
 	return p, err
 }

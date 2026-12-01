@@ -154,7 +154,8 @@ function showDash() {
 async function showDetail(name) {
   S.view = 'detail'; S.sel = name; S.detSig = ''; S.sevf = ''; S.vq = ''; S.fixonly = false; S.showacc = false; S.open = -1;
   $('vq').value = ''; $('fixonly').checked = false; $('showacc').checked = false;
-  $('fixdir').value = localStorage.getItem('dir:' + name) || '';
+  $('fixdir').value = '';
+  suggestDir(name);
   closeDrawer();
   $('dash').hidden = true; $('news').hidden = true; $('detail').hidden = false;
   document.querySelector('.tabs [data-tab="vulns"]').click();
@@ -495,10 +496,25 @@ async function runFix(kind, field, fn, ...args) {
   poll();
 }
 
+// precompila la cartella: non sovrascrive ciò che si è già scritto né risposte per un'altra immagine
+async function suggestDir(image) {
+  $('dirlist').innerHTML = '';
+  $('dirhint').textContent = 'Cerco la cartella del progetto…';
+  let dirs = [];
+  try { dirs = await A().ProjectDirs(image); } catch { /* resta la scelta a mano */ }
+  if (S.sel !== image) return;
+  if (!dirs.length) {
+    $('dirhint').textContent = 'Nessuna cartella locale con questo nome. Se è un\'immagine di terzi non c\'è un progetto da correggere: passa a un tag più recente.';
+    return;
+  }
+  if (!$('fixdir').value) $('fixdir').value = dirs[0];
+  $('dirlist').innerHTML = dirs.map((d) => `<option value="${esc(d)}">`).join('');
+  $('dirhint').textContent = dirs.length > 1 ? `Trovate ${dirs.length} cartelle possibili: controlla che sia quella giusta (cancella il campo per vedere le altre).` : 'Trovata automaticamente: controlla che sia quella giusta.';
+}
+
 $('pickdir').onclick = async () => { const d = await call('PickDir'); if (d) $('fixdir').value = d; };
 $('preview').onclick = () => {
   const dir = $('fixdir').value.trim();
-  localStorage.setItem('dir:' + S.sel, dir);
   runFix('preview', 'preview', 'PreviewFix', S.sel, dir);
 };
 $('patch').onclick = () => runFix('patch', 'done', 'PatchImage', S.sel);

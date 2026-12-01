@@ -84,8 +84,10 @@
           <ol><li>Scegli la cartella con il <b>Dockerfile</b> o il <b>go.mod</b> di questa immagine.</li>
             <li><b>Anteprima</b>: calcola le modifiche su una copia, i tuoi file non cambiano.</li>
             <li>Leggi cosa cambia e decidi se applicare. Nessun commit né push.</li></ol>
-          <div class="dirrow"><input id="fixdir" class="field" placeholder="Cartella del progetto" aria-label="Cartella del progetto" spellcheck="false">
+          <div class="dirrow"><input id="fixdir" class="field" placeholder="Cartella del progetto" list="dirlist" aria-label="Cartella del progetto" spellcheck="false">
             <button class="btn" id="pickdir">Sfoglia</button><button class="btn primary job" id="preview">Anteprima</button></div>
+          <datalist id="dirlist"></datalist>
+          <div class="muted" id="dirhint"></div>
         </div>
         <div class="card fixcard">
           <h3>B · Copia corretta dell'immagine</h3>
