@@ -100,3 +100,15 @@ func TestPreviewApply(t *testing.T) {
 		t.Fatal(string(b))
 	}
 }
+
+func TestRaiseConflicts(t *testing.T) {
+	want := map[string]string{"golang.org/x/sys": "v0.44.0", "golang.org/x/net": "v0.62.0"}
+	msg := `go: golang.org/x/crypto@v0.58.1 requires golang.org/x/sys@v0.49.0, not golang.org/x/sys@v0.44.0
+go: golang.org/x/text@v0.41.0 indirectly requires golang.org/x/sys@v0.47.0, not golang.org/x/sys@v0.44.0`
+	if !raiseConflicts(want, msg) || want["golang.org/x/sys"] != "v0.49.0" || want["golang.org/x/net"] != "v0.62.0" {
+		t.Fatal(want)
+	}
+	if raiseConflicts(want, "go: errore diverso") {
+		t.Fatal("non c'è nulla da alzare")
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -204,6 +205,20 @@ func goModDirs(root string) []string {
 	return dirs
 }
 
+var goConflict = regexp.MustCompile(`requires (\S+)@(v\S+), not (\S+)@v\S+`)
+
+// raiseConflicts: le versioni di fix sono minimi. Se un altro aggiornamento ne richiede una più alta, la adotta.
+func raiseConflicts(want map[string]string, msg string) bool {
+	changed := false
+	for _, m := range goConflict.FindAllStringSubmatch(msg, -1) {
+		mod, req := m[1], strings.TrimSuffix(m[2], ",")
+		if cur, ok := want[mod]; ok && m[3] == mod && cur != req && !semverLess(req, cur) {
+			want[mod], changed = req, true
+		}
+	}
+	return changed
+}
+
 // fixGoMod aggiorna toolchain e i soli moduli già richiesti da questo go.mod.
 func fixGoMod(dir string, u upgrades, log func(string), present map[string]bool) error {
 	out, err := runIn(dir, log, goTool(), "mod", "edit", "-json")
@@ -216,23 +231,34 @@ func fixGoMod(dir string, u upgrades, log func(string), present map[string]bool)
 	if err := json.Unmarshal([]byte(out), &mod); err != nil {
 		return err
 	}
-	var args []string
-	if u.std != "" {
-		args = append(args, "toolchain@go"+u.std)
-	}
+	want := map[string]string{}
 	for _, r := range mod.Require {
-		if want, ok := u.mods[r.Path]; ok {
+		if v, ok := u.mods[r.Path]; ok {
 			present[r.Path] = true
-			if semverLess(r.Version, want) {
-				args = append(args, r.Path+"@"+want)
+			if semverLess(r.Version, v) {
+				want[r.Path] = v
 			}
 		}
 	}
-	if len(args) == 0 {
+	if u.std == "" && len(want) == 0 {
 		return nil
 	}
-	if _, err := runIn(dir, log, goTool(), append([]string{"get"}, args...)...); err != nil {
-		return err
+	for try := 0; ; try++ {
+		args := []string{"get"}
+		if u.std != "" {
+			args = append(args, "toolchain@go"+u.std)
+		}
+		for _, m := range slices.Sorted(maps.Keys(want)) {
+			args = append(args, m+"@"+want[m])
+		}
+		_, err := runIn(dir, log, goTool(), args...)
+		if err == nil {
+			break
+		}
+		if try >= 5 || !raiseConflicts(want, err.Error()) {
+			return err
+		}
+		log("Alcuni aggiornamenti richiedono versioni più recenti: riprovo.")
 	}
 	_, err = runIn(dir, log, goTool(), "mod", "tidy")
 	return err
