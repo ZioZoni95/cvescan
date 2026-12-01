@@ -16,7 +16,7 @@ install: build gui
 	install -Dm755 cvescan $(PREFIX)/bin/cvescan
 	install -Dm755 cvescan-gui $(PREFIX)/bin/cvescan-gui
 	install -Dm644 gui/icon.svg $(PREFIX)/share/icons/hicolor/scalable/apps/cvescan.svg
-	printf '[Desktop Entry]\nType=Application\nName=cvescan\nComment=Scanner CVE per immagini Docker locali\nExec=$(PREFIX)/bin/cvescan-gui gui\nIcon=$(PREFIX)/share/icons/hicolor/scalable/apps/cvescan.svg\nTerminal=false\nCategories=Development;Security;\nStartupWMClass=cvescan\n' \
+	printf '[Desktop Entry]\nType=Application\nName=cvescan\nComment=CVE di immagini Docker e del PC\nExec=$(PREFIX)/bin/cvescan-gui gui\nIcon=$(PREFIX)/share/icons/hicolor/scalable/apps/cvescan.svg\nTerminal=false\nCategories=Development;Security;\nStartupWMClass=cvescan\n' \
 		| install -Dm644 /dev/stdin $(PREFIX)/share/applications/cvescan.desktop
 uninstall:
 	-systemctl --user disable --now cvescan-notify.timer

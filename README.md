@@ -1,11 +1,32 @@
+<div align="center">
+
+<img src="gui/icon.svg" width="96" alt="">
+
 # cvescan
 
-Scanner CVE per immagini Docker locali e per il PC (pacchetti apt): estrae i pacchetti (dpkg, apk, binari Go, anche distroless) e li confronta con [OSV.dev](https://osv.dev). TUI e app desktop.
+**Trova e correggi le CVE delle tue immagini Docker e del tuo PC.**
+
+App desktop e TUI in Go · dati da [OSV.dev](https://osv.dev) · tutto in locale
+
+![Panoramica di cvescan (dati di esempio)](docs/panoramica.png)
+
+<sub>Schermata con dati di esempio.</sub>
+
+</div>
+
+## Cosa fa
+
+- **Scansiona** le immagini Docker locali (dpkg, apk, binari Go, anche distroless) e i pacchetti apt del PC.
+- **Corregge con anteprima**: nulla cambia senza la tua conferma.
+- **Avvisa** quando escono bollettini che ti riguardano, anche dalla barra di sistema.
+
+A OSV.dev vengono inviati solo nomi e versioni dei pacchetti.
 
 ## Installazione
 
 Servono Go 1.26+ e Docker. Per la GUI anche `gcc libgtk-3-dev libwebkit2gtk-4.1-dev`.
 
+    git clone https://github.com/ZioZoni95/cvescan && cd cvescan
     make install     # binari in ~/.local/bin e voce "cvescan" nel menu applicazioni
     make uninstall
     make test
@@ -24,7 +45,7 @@ Servono Go 1.26+ e Docker. Per la GUI anche `gcc libgtk-3-dev libwebkit2gtk-4.1-
 - **Questo PC**: controlla i pacchetti installati. «Anteprima» simula l'aggiornamento con apt; dopo la conferma e la password (`pkexec`) aggiorna solo quei pacchetti, senza rimuoverne, e riscansiona. I kernel più vecchi di quello in uso si possono rimuovere con un pulsante e una conferma a parte. Anche i bollettini tengono conto del PC.
 - **Accetta il rischio** (clic su una CVE): con motivo e scadenza, per un repository o per tutte le immagini.
 - **Correggi**: modifiche ai sorgenti con anteprima (`go.mod`, `Dockerfile`), copia corretta dell'immagine (solo apt/apk), oppure cambio del `FROM` nei progetti che usano un'immagine base. Non fa commit né push.
-- **Bollettini**: usa fonti e filtri del `cve_bot` (cartella scelta nell'app), senza inviare nulla su Telegram.
+- **Bollettini** (facoltativo): richiede un `cve_bot` Python separato, non incluso; cvescan ne riusa le fonti e i filtri definiti nel codice (non le variabili d'ambiente), senza inviare nulla su Telegram.
 - **Icona nella barra**: chiudendo la finestra cvescan resta nella barra di sistema e controlla i bollettini ogni 30 minuti. Dal menu dell'icona: Apri, Controlla ora, Avvia al login, Esci. Con «Avvia al login» cvescan parte all'accesso già nella barra, senza finestra (`cvescan-gui gui --hidden`). Senza una barra che mostri le icone (su GNOME serve l'estensione AppIndicator) la finestra si chiude normalmente.
 - **Notifiche**: quando arrivano bollettini nuovi compare una notifica desktop (prima quelli che ti riguardano). Con «Avvisami anche ad app chiusa» un timer systemd (`cvescan-notify`, ogni 30 minuti) esegue `cvescan-gui notify`.
 
@@ -44,3 +65,14 @@ Servono Go 1.26+ e Docker. Per la GUI anche `gcc libgtk-3-dev libwebkit2gtk-4.1-
 - La build di verifica usa la cartella scelta come contesto, senza build-arg né secret.
 - cvescan non sa quali tag esistono nel tuo registry.
 - I conteggi possono differire da Trivy/Harbor: le fonti sono diverse.
+
+## Prossimi passi
+
+- [ ] «Ti riguarda» e notifiche: ignorare per le immagini i bollettini del kernel che toccano solo gli header (`linux-libc-dev`): oggi sono falsi allarmi.
+- [ ] Impaginazione alla larghezza minima (980 px): barra in alto e ricerca vengono tagliate.
+- [ ] Titoli dei bollettini del kernel senza la frase iniziale ripetuta.
+- [ ] Questo PC → Correggi: il pulsante «Anteprima» sopra il risultato.
+- [ ] Schede e riquadri con lo stesso conteggio delle CVE (oggi la scheda conta le occorrenze per versione).
+- [ ] Immagini non supportate indicate come tali, non come «Errore».
+- [ ] Panoramica: header del kernel separati, per non schiacciare le altre barre.
+- [ ] Più avanti: supporto Fedora/Red Hat (rpm), accettazione di più CVE insieme.
