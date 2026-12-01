@@ -77,26 +77,31 @@
       <div class="card tablewrap"><table class="grid" id="vtable"></table></div>
     </section>
     <section id="tab-plan" hidden>
+      <div class="card block" id="proposal"></div>
       <div class="fixgrid">
         <div class="card fixcard">
-          <h3>Correggi nei sorgenti</h3>
-          <p class="muted">Vedi il diff, poi applichi. Nessun commit né push.</p>
-          <div class="dirrow"><input id="fixdir" class="field" placeholder="Cartella del progetto (Dockerfile / go.mod)" aria-label="Cartella del progetto" spellcheck="false">
+          <h3>A · Correggi il tuo progetto <span class="tag">consigliato</span></h3>
+          <ol><li>Scegli la cartella con il <b>Dockerfile</b> o il <b>go.mod</b> di questa immagine.</li>
+            <li><b>Anteprima</b>: calcola le modifiche su una copia, i tuoi file non cambiano.</li>
+            <li>Leggi cosa cambia e decidi se applicare. Nessun commit né push.</li></ol>
+          <div class="dirrow"><input id="fixdir" class="field" placeholder="Cartella del progetto" aria-label="Cartella del progetto" spellcheck="false">
             <button class="btn" id="pickdir">Sfoglia</button><button class="btn primary job" id="preview">Anteprima</button></div>
         </div>
         <div class="card fixcard">
-          <h3>Patch dell'immagine</h3>
-          <p class="muted">Aggiorna i soli pacchetti apt/apk in <span class="mono" id="patchtag"></span>. Si perde alla build successiva.</p>
-          <div><button class="btn job" id="patch">Crea immagine corretta</button></div>
+          <h3>B · Copia corretta dell'immagine</h3>
+          <ol><li>Parte dall'immagine attuale e aggiorna <b id="patchn"></b>.</li>
+            <li>Crea <span class="mono" id="patchtag"></span>; l'originale resta com'è.</li>
+            <li>La riscansiona e confronta. Non corregge i binari Go.</li></ol>
+          <div><button class="btn job" id="patch">Crea copia corretta</button></div>
         </div>
       </div>
       <div id="fixout"></div>
-      <pre class="card log" id="fixlog" hidden></pre>
-      <div class="card plan">
-        <div class="planhead"><span class="muted" id="plansum"></span><div class="spacer"></div>
+      <details class="card manual">
+        <summary>Comandi da eseguire a mano <span class="muted" id="plansum"></span></summary>
+        <div class="planhead"><div class="spacer"></div>
           <button class="btn ghost" id="copyplan"><svg viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5v-1h-8v8h1"/></svg>Copia</button></div>
         <pre id="plan"></pre>
-      </div>
+      </details>
     </section>
   </div>
   <div class="empty" id="dempty" hidden></div>

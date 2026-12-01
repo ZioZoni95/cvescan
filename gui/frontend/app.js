@@ -205,6 +205,7 @@ function renderDetail() {
 
   $('plan').innerHTML = d.plan.map((l) => (l.startsWith('#') ? `<span class="cm">${esc(l)}</span>` : esc(l))).join('\n');
   $('patchtag').textContent = d.patchTag;
+  renderProposal();
   $('fixcount').textContent = d.fixable;
   $('fixcall').hidden = !d.fixable || S.tab === 'plan';
   $('fixcalltext').innerHTML = `<b>${d.fixable} CVE su ${d.cves} hanno una versione corretta.</b> <span class="muted">Vedi il diff prima di modificare qualsiasi cosa.</span>`;
@@ -360,42 +361,126 @@ async function changeAccept(fn, ...args) {
 
 /* ---------- risolvi ---------- */
 
-const diffHtml = (d) => d.split('\n').map((l) => {
-  const c = l.startsWith('@@') ? 'hunk' : l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : '';
-  return `<span class="${c}">${esc(l)}</span>`;
-}).join('\n');
+// raggruppa le CVE correggibili per ciò che va aggiornato
+function renderProposal() {
+  const d = S.detail;
+  const groups = new Map();
+  for (const v of d.vulns) {
+    if (!v.fixed || v.ignored) continue;
+    const kind = v.eco !== 'Go' ? 'os' : v.pkg === 'stdlib' ? 'std' : 'mod';
+    const k = `${kind}|${v.pkg}|${v.ver}`;
+    const g = groups.get(k) || { kind, pkg: v.pkg, ver: v.ver, fixed: v.fixed, ids: new Set(), worst: 4, bins: new Set() };
+    v.where.forEach((w) => g.bins.add(w));
+    // confronto numerico approssimato, solo per mostrare la versione: l'upgrade vero lo decide apt/apk/go
+    if (v.fixed.localeCompare(g.fixed, undefined, { numeric: true }) > 0) g.fixed = v.fixed;
+    g.ids.add(v.id);
+    g.worst = Math.min(g.worst, SEVS.indexOf(v.sev));
+    groups.set(k, g);
+  }
+  const rows = [...groups.values()].sort((a, b) => a.worst - b.worst || b.ids.size - a.ids.size);
+  const os = rows.filter((g) => g.kind === 'os').length;
+  $('patchn').textContent = os === 1 ? '1 pacchetto di sistema' : `${os} pacchetti di sistema`;
+  $('patch').hidden = !os;
+  const rest = d.cves - d.fixable;
+  const label = { os: 'Pacchetto di sistema', std: 'Toolchain Go', mod: 'Modulo Go' };
+  $('proposal').innerHTML = rows.length ? `<h3>Cosa propongo: ${rows.length} aggiornamenti risolvono ${d.fixable} CVE su ${d.cves}</h3>
+    ${rest ? `<p class="muted">Le altre ${rest} non hanno ancora una versione corretta: restano, puoi solo accettarle.</p>` : ''}
+    <div class="proptable"><table class="grid"><colgroup><col style="width:170px"><col><col style="width:22%"><col style="width:22%"><col style="width:120px"><col style="width:110px"></colgroup>
+    <thead><tr><th>Tipo</th><th>Cosa aggiornare</th><th>Ora hai</th><th>Serve almeno</th><th class="num">CVE risolte</th><th>La peggiore</th></tr></thead>
+    <tbody>${rows.map((g) => `<tr><td class="muted">${label[g.kind]}</td><td title="${esc([...g.bins].join(', '))}">${g.kind === 'std' ? 'Go (libreria standard)' : esc(g.pkg)}${
+      g.kind === 'os' && !g.bins.has(g.pkg) ? ` <span class="muted">(${esc([...g.bins][0])}${g.bins.size > 1 ? ` +${g.bins.size - 1}` : ''})</span>` : ''}</td>
+      <td class="ver" title="${esc(g.ver)}">${esc(g.ver)}</td><td><span class="fixed" title="${esc(g.fixed)}">${esc(g.fixed)}</span></td><td class="num">${g.ids.size}</td>
+      <td><span class="sev-badge sev-${SEVS[g.worst]}">${SEVLBL[SEVS[g.worst]]}</span></td></tr>`).join('')}</tbody></table></div>`
+    : '<h3>Niente da correggere</h3><p class="muted">Nessuna CVE ha ancora una versione corretta.</p>';
+}
+
+// diff leggibile: una riga per riga di file, senza intestazioni ---/+++
+function diffHtml(d) {
+  return d.replace(/\n$/, '').split('\n').slice(2).map((l) => {
+    if (l.startsWith('@@')) return `<div class="dl hunk">… dalla riga ${esc((l.match(/\+(\d+)/) || [])[1] || '?')}</div>`;
+    const c = l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : '';
+    return `<div class="dl ${c}"><i>${c ? l[0] : ''}</i><span>${esc(l.slice(1)) || ' '}</span></div>`;
+  }).join('');
+}
+
+// frasi in italiano su cosa fa la modifica a un file
+function explain(c) {
+  const lines = c.diff.split('\n').slice(2);
+  const added = lines.filter((l) => l.startsWith('+')).map((l) => l.slice(1).trim());
+  const removed = lines.filter((l) => l.startsWith('-')).map((l) => l.slice(1).trim());
+  const out = [];
+  if (c.path.endsWith('go.sum')) return ['Impronte di controllo delle nuove versioni, generate da Go: non serve leggerle.'];
+  if (c.path.endsWith('go.mod')) {
+    const parse = (ls) => new Map(ls.map((l) => l.replace(/^require /, '').match(/^(\S+) (v\S+)/)).filter(Boolean).map((m) => [m[1], m[2]]));
+    const old = parse(removed);
+    for (const [m, v] of parse(added)) out.push(old.has(m) ? `${m}: da ${old.get(m)} a ${v}` : `aggiunge ${m} ${v}`);
+    const tc = added.find((l) => l.startsWith('toolchain '));
+    if (tc) out.unshift(`compila con ${tc.replace('toolchain go', 'Go ')}`);
+  } else {
+    for (const l of added) {
+      const run = l.match(/^RUN (?:apt-get update && apt-get install -y --only-upgrade|apk upgrade --no-cache) (.+?)(?: && rm .*)?$/);
+      if (run) out.push(`Aggiunge un passo di build che aggiorna ${run[1].split(' ').length} pacchetti di sistema: ${run[1].split(' ').join(', ')}.`);
+      const from = l.match(/^FROM (\S+)/i);
+      const was = removed.find((r) => /^FROM /i.test(r));
+      if (from && was) out.push(`Cambia l'immagine di build: da ${was.split(/\s+/)[1]} a ${from[1]}.`);
+    }
+  }
+  return out.length ? out : [`${added.length} righe aggiunte, ${removed.length} tolte.`];
+}
+
+const STEPS = {
+  preview: [['Copio il progetto', /Copio/], ['Calcolo le versioni da aggiornare', /^\$ go /]],
+  patch: [['Costruisco la copia corretta (apt/apk scaricano i pacchetti)', /^\$ docker build/], ['Scansiono la nuova immagine', /^Estraggo/], ['Confronto prima e dopo', /interrogo OSV|vulnerabilità, scarico/]],
+  apply: [['Scrivo le modifiche nei tuoi file', /./]],
+  rebuild: [['Scrivo le modifiche nei tuoi file', /^$/], ['Ricostruisco l\'immagine', /^\$ docker build/], ['Scansiono la nuova immagine', /^Estraggo/], ['Confronto prima e dopo', /interrogo OSV|vulnerabilità, scarico/]],
+};
+const elapsed = (t) => { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`; };
 
 // stato della correzione in S.fix: sopravvive ai ridisegni, vale solo per l'immagine che l'ha avviata
 function renderFix() {
   const f = S.fix, mine = f.image === S.sel;
   document.querySelectorAll('.job').forEach((b) => { b.disabled = !!f.busy; });
-  $('fixlog').hidden = !mine || !f.log.length;
-  if (mine) { $('fixlog').textContent = f.log.join('\n'); $('fixlog').scrollTop = 1e9; }
   let h = '';
-  if (mine && f.busy) h = `<div class="card outcard"><span class="state"><span class="spin"></span>${esc(f.busy)}</span></div>`;
-  if (mine && f.error) h += `<div class="card outcard err">${esc(f.error)}</div>`;
-  if (mine && f.preview) {
+  if (mine && f.busy) {
+    const steps = STEPS[f.kind];
+    let cur = 0;
+    for (const l of f.log) steps.forEach(([, re], i) => { if (i > cur && re.test(l)) cur = i; });
+    h = `<div class="card outcard"><h3>Sto lavorando · <span id="elapsed">${elapsed(f.start)}</span></h3>
+      <ul class="steps">${steps.map(([t], i) => `<li class="${i < cur ? 'done' : i === cur ? 'now' : ''}">${i === cur ? '<span class="spin"></span>' : `<b>${i < cur ? '✓' : i + 1}</b>`}${t}</li>`).join('')}</ul>
+      <div class="muted">Può richiedere alcuni minuti. Puoi cambiare schermata, il lavoro continua.</div></div>`;
+  }
+  if (mine && f.error) h += `<div class="card outcard err"><h3>Non è riuscita</h3>${esc(f.error)}</div>`;
+  if (mine && f.preview && !f.busy) {
     const p = f.preview;
-    h += `<div class="card outcard"><b>Anteprima su ${esc(p.dir)}</b>
-      ${p.notes.map((n) => `<div class="banner">${esc(n)}</div>`).join('')}
-      ${p.changes.map((c) => `<pre>${diffHtml(c.diff)}</pre>`).join('') || '<div class="muted">Nessun file da modificare: ricostruire con le immagini base aggiornate può comunque correggere.</div>'}
-      <div class="dirrow">${p.changes.length ? '<button class="btn job" data-act="apply">Applica ai file</button>' : ''}
-        <button class="btn primary job" data-act="rebuild">${p.changes.length ? 'Applica, ricostruisci' : 'Ricostruisci'} e verifica (${esc(S.detail.fixTag)})</button></div></div>`;
+    const files = p.changes.map((c) => `<div class="file"><h4 class="mono">${esc(c.path)}</h4>
+      <ul>${explain(c).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+      <details ${c.path.endsWith('go.sum') ? '' : 'open'}><summary>Righe modificate (<span class="add">+ aggiunte</span>, <span class="del">− tolte</span>)</summary><div class="diff">${diffHtml(c.diff)}</div></details></div>`).join('');
+    h += `<div class="card outcard"><h3>${p.changes.length ? `Modificherei ${p.changes.length} file in ${esc(p.dir)}` : 'Nessun file da modificare'}</h3>
+      <div class="muted">${p.changes.length ? 'Per ora non ho toccato nulla.' : 'Ricostruire con immagini base aggiornate può comunque correggere.'}</div>
+      ${p.notes.map((n) => `<div class="banner">${esc(n)}</div>`).join('')}${files}
+      <div class="dirrow"><button class="btn primary job" data-act="rebuild">${p.changes.length ? 'Applica, ricostruisci e verifica' : 'Ricostruisci e verifica'}</button>
+        ${p.changes.length ? '<button class="btn job" data-act="apply">Applica soltanto ai file</button>' : ''}</div>
+      <div class="muted">La verifica costruisce <span class="mono">${esc(S.detail.fixTag)}</span> senza toccare l'immagine originale.</div></div>`;
   }
-  if (mine && f.done) {
+  if (mine && f.done && !f.busy) {
     const { applied, delta } = f.done;
-    h += `<div class="card outcard">${applied.length ? `<div>File modificati: <span class="mono">${applied.map(esc).join(', ')}</span></div>` : ''}
-      ${delta ? `<b>${esc(delta.image)}: da ${delta.before} a ${delta.after} CVE · ${delta.fixed.length} risolte · ${delta.new.length} nuove</b>
-        ${delta.fixed.length ? `<div class="muted mono">Risolte: ${delta.fixed.map(esc).join(', ')}</div>` : ''}
-        ${delta.new.length ? `<div class="mono c-HIGH">Nuove: ${delta.new.map(esc).join(', ')}</div>` : ''}` : ''}</div>`;
+    h += `<div class="card outcard"><h3>Fatto</h3>${applied.length ? `<div>File modificati: <span class="mono">${applied.map(esc).join(', ')}</span> (controllali con <span class="mono">git diff</span>)</div>` : ''}
+      ${delta ? `<div class="delta"><span>${delta.before}<small>CVE prima</small></span><b>→</b><span>${delta.after}<small>CVE dopo</small></span></div>
+        <div>${delta.fixed.length} risolte, ${delta.new.length} nuove. La nuova immagine è <span class="mono">${esc(delta.image)}</span>.</div>
+        ${delta.new.length ? `<div class="mono c-HIGH">Nuove: ${delta.new.map(esc).join(', ')}</div>` : ''}
+        <div><button class="btn" data-act="open" data-img="${esc(delta.image)}">Apri la nuova immagine</button></div>` : ''}</div>`;
   }
+  if (mine && f.log.length) h += `<details class="card manual" id="logbox" ${f.showlog ? 'open' : ''}><summary>Dettagli tecnici (comandi eseguiti)</summary><pre>${esc(f.log.join('\n'))}</pre></details>`;
   $('fixout').innerHTML = h;
+  $('logbox')?.addEventListener('toggle', (e) => { f.showlog = e.target.open; });
 }
+setInterval(() => { if (S.fix.busy && $('elapsed')) $('elapsed').textContent = elapsed(S.fix.start); }, 1000);
 
-async function runFix(label, field, fn, ...args) {
+async function runFix(kind, field, fn, ...args) {
   if (S.fix.busy) return toast('C\'è già una correzione in corso', true);
-  const f = S.fix = { image: S.sel, busy: label, log: [], preview: field === 'preview' ? null : S.fix.preview };
+  const f = S.fix = { image: S.sel, kind, busy: true, start: Date.now(), log: [], preview: field === 'preview' ? null : S.fix.preview };
   renderFix();
+  $('fixout').scrollIntoView({ behavior: 'smooth', block: 'start' });
   try {
     f[field] = await A()[fn](...args);
     if (field === 'done') f.preview = null;
@@ -403,9 +488,9 @@ async function runFix(label, field, fn, ...args) {
     f.error = String(e);
     if (field === 'done') f.preview = null;
   }
-  f.busy = '';
+  f.busy = false;
   renderFix();
-  toast(f.error ? 'Correzione non riuscita' : 'Operazione completata', !!f.error);
+  toast(f.error ? 'Operazione non riuscita' : field === 'preview' ? 'Anteprima pronta: nessun file modificato' : 'Fatto', !!f.error);
   S.dashSig = '';
   poll();
 }
@@ -414,13 +499,14 @@ $('pickdir').onclick = async () => { const d = await call('PickDir'); if (d) $('
 $('preview').onclick = () => {
   const dir = $('fixdir').value.trim();
   localStorage.setItem('dir:' + S.sel, dir);
-  runFix('Calcolo le modifiche su una copia del progetto…', 'preview', 'PreviewFix', S.sel, dir);
+  runFix('preview', 'preview', 'PreviewFix', S.sel, dir);
 };
-$('patch').onclick = () => runFix('Costruisco e scansiono l\'immagine corretta…', 'done', 'PatchImage', S.sel);
+$('patch').onclick = () => runFix('patch', 'done', 'PatchImage', S.sel);
 $('fixout').addEventListener('click', (e) => {
-  const act = e.target.closest('[data-act]')?.dataset.act;
-  if (act === 'apply') runFix('Applico le modifiche…', 'done', 'ApplyFix', S.sel, false);
-  if (act === 'rebuild') runFix('Applico, ricostruisco e riscansiono (può richiedere minuti)…', 'done', 'ApplyFix', S.sel, true);
+  const b = e.target.closest('[data-act]');
+  if (b?.dataset.act === 'apply') runFix('apply', 'done', 'ApplyFix', S.sel, false);
+  if (b?.dataset.act === 'rebuild') runFix('rebuild', 'done', 'ApplyFix', S.sel, true);
+  if (b?.dataset.act === 'open') showDetail(b.dataset.img);
 });
 
 /* ---------- bollettini del cve_bot ---------- */
