@@ -3,7 +3,7 @@
 //	cvescan                  TUI con l'elenco delle immagini locali
 //	cvescan <immagine>       TUI, con l'immagine scansionata subito
 //	cvescan <img> > out.json output JSON quando stdout non è un terminale (per la CI)
-//	cvescan gui              GUI desktop (binario compilato con -tags gui)
+//	cvescan gui [--hidden]   GUI desktop (binario compilato con -tags gui); --hidden: solo nella barra
 //	cvescan notify           scarica i bollettini e notifica quelli nuovi (usato dal timer)
 package main
 
@@ -11,13 +11,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 
 	"cvescan/scan"
 	"cvescan/tui"
 )
 
 // runGUI è impostata da main_gui.go solo nelle build con -tags gui (la webview richiede CGO).
-var runGUI func(*scan.Scanner) error
+var runGUI func(sc *scan.Scanner, hidden bool) error
 
 func main() {
 	args := os.Args[1:]
@@ -29,7 +30,7 @@ func main() {
 		if runGUI == nil {
 			fail("questo binario è senza GUI: compila con  make gui")
 		}
-		if err := runGUI(scan.NewScanner()); err != nil {
+		if err := runGUI(scan.NewScanner(), slices.Contains(args, "--hidden")); err != nil {
 			fail(err.Error())
 		}
 		return

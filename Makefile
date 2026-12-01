@@ -20,6 +20,6 @@ install: build gui
 		| install -Dm644 /dev/stdin $(PREFIX)/share/applications/cvescan.desktop
 uninstall:
 	-systemctl --user disable --now cvescan-notify.timer
-	rm -f $(HOME)/.config/systemd/user/cvescan-notify.service $(HOME)/.config/systemd/user/cvescan-notify.timer
+	rm -f $(HOME)/.config/systemd/user/cvescan-notify.service $(HOME)/.config/systemd/user/cvescan-notify.timer $(HOME)/.config/autostart/cvescan.desktop
 	rm -f $(PREFIX)/bin/cvescan $(PREFIX)/bin/cvescan-gui $(PREFIX)/share/applications/cvescan.desktop \
 		$(PREFIX)/share/icons/hicolor/scalable/apps/cvescan.svg

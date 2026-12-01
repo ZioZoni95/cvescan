@@ -17,6 +17,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -164,8 +165,8 @@ func (a *App) OpenURL(u string) {
 	}
 }
 
-// Run apre la finestra principale e blocca finché non viene chiusa.
-func Run(sc *scan.Scanner) error {
+// Run apre la finestra principale e blocca finché non viene chiusa; con hidden parte nella barra di sistema.
+func Run(sc *scan.Scanner, hidden bool) error {
 	a := &App{sc: sc, signals: make(chan os.Signal, 1)}
 	signal.Notify(a.signals, os.Interrupt, syscall.SIGTERM)
 	assets, _ := fs.Sub(frontend, "frontend")
@@ -174,6 +175,7 @@ func Run(sc *scan.Scanner) error {
 		Title: "cvescan", Width: 1360, Height: 860, MinWidth: 980, MinHeight: 600,
 		BackgroundColour: &options.RGBA{R: 12, G: 12, B: 14, A: 255},
 		AssetServer:      &assetserver.Options{Assets: assets},
+		StartHidden:      hidden && waitTray(10*time.Second),
 		OnStartup:        func(ctx context.Context) { a.ctx = ctx; stopTray = a.startTray(ctx) },
 		OnShutdown:       func(context.Context) { stopTray() },
 		Bind:             []any{a},

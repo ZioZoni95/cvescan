@@ -26,6 +26,16 @@ func trayAvailable() bool {
 	return err == nil && has
 }
 
+// waitTray: al login l'host delle icone può non essere ancora pronto; se non arriva, la finestra va mostrata.
+func waitTray(max time.Duration) bool {
+	for end := time.Now().Add(max); !trayAvailable(); time.Sleep(500 * time.Millisecond) {
+		if time.Now().After(end) {
+			return false
+		}
+	}
+	return true
+}
+
 func (a *App) show() {
 	runtime.WindowShow(a.ctx)
 	runtime.WindowUnminimise(a.ctx)
@@ -53,6 +63,7 @@ func (a *App) startTray(ctx context.Context) func() {
 		systray.SetTooltip("cvescan")
 		open := systray.AddMenuItem("Apri cvescan", "")
 		check := systray.AddMenuItem("Controlla bollettini ora", "")
+		auto := systray.AddMenuItemCheckbox("Avvia al login", "", scan.Autostart())
 		systray.AddSeparator()
 		quit := systray.AddMenuItem("Esci", "")
 		systray.SetOnTapped(a.show)
@@ -63,6 +74,15 @@ func (a *App) startTray(ctx context.Context) func() {
 					a.show()
 				case <-check.ClickedCh:
 					go a.checkBulletins()
+				case <-auto.ClickedCh:
+					if err := scan.SetAutostart(!auto.Checked()); err != nil {
+						runtime.LogWarning(a.ctx, err.Error())
+					}
+					if scan.Autostart() {
+						auto.Check()
+					} else {
+						auto.Uncheck()
+					}
 				case <-quit.ClickedCh:
 					a.quitting.Store(true)
 					runtime.Quit(a.ctx)

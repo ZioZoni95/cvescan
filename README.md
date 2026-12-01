@@ -25,7 +25,7 @@ Servono Go 1.26+ e Docker. Per la GUI anche `gcc libgtk-3-dev libwebkit2gtk-4.1-
 - **Accetta il rischio** (clic su una CVE): con motivo e scadenza, per un repository o per tutte le immagini.
 - **Correggi**: modifiche ai sorgenti con anteprima (`go.mod`, `Dockerfile`), copia corretta dell'immagine (solo apt/apk), oppure cambio del `FROM` nei progetti che usano un'immagine base. Non fa commit né push.
 - **Bollettini**: usa fonti e filtri del `cve_bot` (cartella scelta nell'app), senza inviare nulla su Telegram.
-- **Icona nella barra**: chiudendo la finestra cvescan resta nella barra di sistema e controlla i bollettini ogni 30 minuti. Dal menu dell'icona: Apri, Controlla ora, Esci. Senza una barra che mostri le icone (su GNOME serve l'estensione AppIndicator) la finestra si chiude normalmente.
+- **Icona nella barra**: chiudendo la finestra cvescan resta nella barra di sistema e controlla i bollettini ogni 30 minuti. Dal menu dell'icona: Apri, Controlla ora, Avvia al login, Esci. Con «Avvia al login» cvescan parte all'accesso già nella barra, senza finestra (`cvescan-gui gui --hidden`). Senza una barra che mostri le icone (su GNOME serve l'estensione AppIndicator) la finestra si chiude normalmente.
 - **Notifiche**: quando arrivano bollettini nuovi compare una notifica desktop (prima quelli che ti riguardano). Con «Avvisami anche ad app chiusa» un timer systemd (`cvescan-notify`, ogni 30 minuti) esegue `cvescan-gui notify`.
 
 ## File
