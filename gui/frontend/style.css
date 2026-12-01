@@ -334,3 +334,4 @@ summary .add { color: var(--ok); } summary .del { color: var(--critical); }
 .check { width: 40px; height: 40px; flex: none; border-radius: 50%; background: var(--ok); color: var(--panel); display: grid; place-items: center; font-size: 22px; font-weight: 700; }
 .newimg { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border-radius: 8px; background: var(--panel); border: 1px solid var(--border); }
 .newimg b { font-size: 15px; overflow-wrap: anywhere; }
+.lead { margin: 0; }

@@ -9,7 +9,7 @@
 <body>
 <header class="top">
   <div class="brand"><img src="icon.svg" alt=""><span>cvescan</span></div>
-  <div class="seg nav"><button id="nav-dash" class="on">Immagini</button><button id="nav-news">Bollettini <span class="n" id="newscount"></span></button></div>
+  <div class="seg nav"><button id="nav-dash" class="on">Immagini</button><button id="nav-fixed">Immagini corrette <span class="n" id="fixedcount"></span></button><button id="nav-news">Bollettini <span class="n" id="newscount"></span></button></div>
   <nav class="crumbs" id="crumbs"></nav>
   <div class="spacer"></div>
   <span class="topstats" id="topstats"></span>
@@ -32,6 +32,12 @@
     <span class="muted" id="icount"></span>
   </div>
   <div class="card tablewrap"><table class="grid" id="itable"></table></div>
+</main>
+
+<main id="fixed" class="view" hidden>
+  <p class="muted lead">Le copie create da «Correggi» (tag <span class="mono">-patched</span> e <span class="mono">-cvefix</span>). Sono solo sul tuo PC; le originali non sono state modificate.</p>
+  <div class="card tablewrap" id="xwrap"><table class="grid" id="xtable"></table></div>
+  <div class="empty" id="xempty" hidden><h2>Nessuna immagine corretta</h2><p>Apri un'immagine con CVE correggibili e usa la scheda «Correggi».</p></div>
 </main>
 
 <main id="news" class="view" hidden>

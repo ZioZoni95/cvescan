@@ -48,7 +48,9 @@ function renderTop() {
   if (o.stale) t += ` · ${o.stale} obsolete`;
   $('topstats').textContent = t;
   $('crumbs').innerHTML = S.view === 'detail' ? `<i>/</i><b>${esc(S.sel)}</b>` : '';
-  $('nav-dash').classList.toggle('on', S.view !== 'news');
+  $('nav-dash').classList.toggle('on', S.view === 'dash' || S.view === 'detail');
+  $('nav-fixed').classList.toggle('on', S.view === 'fixed');
+  $('fixedcount').textContent = fixedImages().length || '';
   $('nav-news').classList.toggle('on', S.view === 'news');
 }
 
@@ -67,6 +69,7 @@ const ISORT = {
 const IFILTERS = [
   ['all', 'Tutte', () => true],
   ['risk', 'Critical / High', (r) => (r.sev.CRITICAL || 0) + (r.sev.HIGH || 0) > 0],
+  ['fixed', 'Corrette', (r) => /-(patched|cvefix)$/.test(r.name)],
   ['todo', 'Da scansionare', (r) => r.state === 'new' || r.stale],
   ['err', 'Errori', (r) => r.state === 'error'],
 ];
@@ -147,7 +150,7 @@ $('iq').addEventListener('input', (e) => { S.iq = e.target.value; renderDash(); 
 function showDash() {
   S.view = 'dash'; S.dashSig = '';
   closeDrawer();
-  $('detail').hidden = true; $('news').hidden = true; $('dash').hidden = false;
+  $('detail').hidden = true; $('news').hidden = true; $('fixed').hidden = true; $('dash').hidden = false;
   renderTop(); renderDash();
 }
 
@@ -157,7 +160,7 @@ async function showDetail(name) {
   $('fixdir').value = '';
   suggestDir(name);
   closeDrawer();
-  $('dash').hidden = true; $('news').hidden = true; $('detail').hidden = false;
+  $('dash').hidden = true; $('news').hidden = true; $('fixed').hidden = true; $('detail').hidden = false;
   document.querySelector('.tabs [data-tab="vulns"]').click();
   renderTop();
   await loadDetail();
@@ -545,6 +548,43 @@ $('fixout').addEventListener('click', (e) => {
   }
 });
 
+/* ---------- immagini corrette ---------- */
+
+const FIXTAG = /-(patched|cvefix)$/;
+const fixedImages = () => (S.ov?.images || []).filter((r) => FIXTAG.test(r.name));
+
+function renderFixed() {
+  const rows = fixedImages().sort((a, b) => (b.time || '').localeCompare(a.time || ''));
+  $('xwrap').hidden = !rows.length;
+  $('xempty').hidden = !!rows.length;
+  const byName = new Map(S.ov.images.map((r) => [r.name, r]));
+  // "prima → dopo": il prima è la scansione dell'originale, se c'è ancora
+  const delta = (o, n, key) => (n.state === 'done'
+    ? `<span class="muted">${o?.state === 'done' ? o[key] : '?'}</span> → <b class="${o?.state === 'done' && n[key] < o[key] ? 'c-ok' : ''}">${n[key]}</b>`
+    : '<span class="n0">–</span>');
+  const html = `<colgroup><col><col style="width:24%"><col style="width:120px"><col style="width:150px"><col style="width:130px"><col style="width:110px"><col style="width:90px"></colgroup>
+    <thead><tr><th>Immagine corretta</th><th>Creata da</th><th>Come</th><th class="num">CVE correggibili</th><th class="num">CVE totali</th><th>Scansione</th><th></th></tr></thead><tbody>` +
+    rows.map((n) => {
+      const base = n.name.replace(FIXTAG, '');
+      const o = byName.get(base);
+      return `<tr data-img="${esc(n.name)}"><td class="stack"><div class="name" title="${esc(n.name)}">${esc(n.short)}</div><div class="sub">${esc(n.repo || 'locale')}</div></td>
+        <td class="muted" title="${esc(base)}">${esc(o ? o.short : `${base} (non più presente)`)}</td>
+        <td class="muted">${n.name.endsWith('-patched') ? 'copia' : 'dai sorgenti'}</td>
+        <td class="num">${delta(o, n, 'fixable')}</td><td class="num">${delta(o, n, 'cves')}</td>
+        <td class="muted">${n.state === 'scanning' ? '<span class="spin"></span>' : esc(rel(n.time) || 'mai')}</td><td class="num"><button class="btn small">Apri</button></td></tr>`;
+    }).join('') + '</tbody>';
+  if (html !== S.fixedSig) { $('xtable').innerHTML = html; S.fixedSig = html; }
+}
+
+function showFixed() {
+  S.view = 'fixed';
+  closeDrawer();
+  $('dash').hidden = true; $('detail').hidden = true; $('news').hidden = true; $('fixed').hidden = false;
+  renderTop(); renderFixed();
+}
+$('nav-fixed').onclick = showFixed;
+$('xtable').addEventListener('click', (e) => { const tr = e.target.closest('tr[data-img]'); if (tr) showDetail(tr.dataset.img); });
+
 /* ---------- bollettini del cve_bot ---------- */
 
 const cveIds = (v) => [...new Set([v.id, ...(v.aliases || [])].join(' ').match(/CVE-\d{4}-\d+/g) || [])];
@@ -585,7 +625,7 @@ async function loadNews(refresh) {
 function showNews() {
   S.view = 'news';
   closeDrawer();
-  $('dash').hidden = true; $('detail').hidden = true; $('news').hidden = false;
+  $('dash').hidden = true; $('detail').hidden = true; $('fixed').hidden = true; $('news').hidden = false;
   renderTop(); renderNews();
   loadNews(false);
 }
@@ -693,6 +733,7 @@ async function poll() {
   renderTop();
   if (S.view === 'dash') return renderDash();
   if (S.view === 'news') return;
+  if (S.view === 'fixed') return renderFixed();
   const r = S.ov.images.find((x) => x.name === S.sel);
   const sig = r ? [r.state, r.time, r.status, r.stale, r.error].join('|') : '';
   if (sig !== S.detSig) await loadDetail();
