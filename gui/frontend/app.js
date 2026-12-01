@@ -1,9 +1,11 @@
 'use strict';
 // Frontend di cvescan: i metodi Go sono esposti da Wails in window.go.gui.App (ognuno restituisce una Promise).
 const A = () => window.go.gui.App;
+const HOST = 'questo-pc'; // scan.Host
 const $ = (id) => document.getElementById(id);
 const SEVS = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'UNKNOWN'];
 const SEVLBL = { CRITICAL: 'Critical', HIGH: 'High', MEDIUM: 'Medium', LOW: 'Low', UNKNOWN: 'Unknown' };
+const imgLabel = (i) => (i === HOST ? 'Questo PC' : i);
 
 const S = {
   news: null, nsource: '', nmine: false, nq: '', nrows: [], nbusy: false, byCve: {},
@@ -47,9 +49,14 @@ function renderTop() {
   if (o.running) t += ` · ${o.running} in corso`;
   if (o.stale) t += ` · ${o.stale} obsolete`;
   $('topstats').textContent = t;
-  $('crumbs').innerHTML = S.view === 'detail' ? `<i>/</i><b>${esc(S.sel)}</b>` : '';
+  const host = S.view === 'detail' && S.sel === HOST;
+  $('crumbs').innerHTML = S.view === 'detail' && !host ? `<i>/</i><b>${esc(S.sel)}</b>` : '';
+  const pc = o.images.find((r) => r.name === HOST);
+  $('nav-host').hidden = !pc;
+  $('nav-host').classList.toggle('on', host);
+  $('hostcount').textContent = pc?.fixable || '';
   $('nav-over').classList.toggle('on', S.view === 'over');
-  $('nav-dash').classList.toggle('on', S.view === 'dash' || S.view === 'detail');
+  $('nav-dash').classList.toggle('on', S.view === 'dash' || (S.view === 'detail' && !host));
   $('nav-fixed').classList.toggle('on', S.view === 'fixed');
   $('fixedcount').textContent = fixedImages().length || '';
   $('nav-news').classList.toggle('on', S.view === 'news');
@@ -76,7 +83,7 @@ const IFILTERS = [
 ];
 
 function renderDash() {
-  const o = S.ov;
+  const o = { images: S.ov.images.filter((r) => r.name !== HOST) };
   const sig = JSON.stringify([o, S.iq, S.ifilter, S.isort]);
   if (sig === S.dashSig) return;
   S.dashSig = sig;
@@ -153,10 +160,14 @@ function showDash() {
 }
 
 async function showDetail(name) {
+  const host = name === HOST;
   switchView('detail'); S.sel = name; S.detSig = ''; S.sevf = ''; S.vq = ''; S.fixonly = false; S.showacc = false; S.open = -1;
   $('vq').value = ''; $('fixonly').checked = false; $('showacc').checked = false;
   $('fixdir').value = '';
-  suggestDir(name);
+  $('hostfix').hidden = !host;
+  $('fixgrid').hidden = host;
+  $('back').hidden = host;
+  if (!host) suggestDir(name);
   document.querySelector('.tabs [data-tab="vulns"]').click();
   renderTop();
   await loadDetail();
@@ -173,9 +184,11 @@ async function loadDetail() {
 
 function renderDetail() {
   const d = S.detail;
-  $('dname').textContent = d.short;
-  $('drepo').textContent = d.repo || 'immagine locale';
-  $('dstale').hidden = !d.stale;
+  const host = d.name === HOST;
+  $('dname').textContent = host ? 'Questo PC' : d.short;
+  $('drepo').textContent = host ? 'pacchetti installati con apt' : d.repo || 'immagine locale';
+  $('dstale').hidden = !d.stale || host;
+  $('hoststale').hidden = !d.stale || !host;
   $('rescan').disabled = d.state === 'scanning';
   $('rescan').querySelector('span').textContent = d.state === 'new' ? 'Scansiona' : 'Riscansiona';
   $('export').disabled = $('copyplan').disabled = !d.time;
@@ -198,7 +211,7 @@ function renderDetail() {
     } else if (d.state === 'error') {
       empty.innerHTML = `<h2>Scansione non riuscita</h2><p>${esc(d.error)}</p><button class="btn primary" data-act="scan">Riprova</button>`;
     } else {
-      empty.innerHTML = `<h2>Immagine non ancora analizzata</h2><p>cvescan estrae i pacchetti di sistema e i binari Go dall'immagine e li confronta con il database OSV.dev.</p>
+      empty.innerHTML = `<h2>${host ? 'PC non ancora controllato' : 'Immagine non ancora analizzata'}</h2><p>${host ? 'cvescan legge l\'elenco dei pacchetti installati e lo confronta con il database OSV.dev: invia solo nomi e versioni.' : 'cvescan estrae i pacchetti di sistema e i binari Go dall\'immagine e li confronta con il database OSV.dev.'}</p>
         <button class="btn primary" data-act="scan">Scansiona ora</button>`;
     }
     return;
@@ -209,7 +222,7 @@ function renderDetail() {
   renderProposal();
   $('fixcount').textContent = d.fixable;
   $('fixcall').hidden = !d.fixable || S.tab === 'plan';
-  $('fixcalltext').innerHTML = `<b>${d.fixable} CVE su ${d.cves} hanno una versione corretta.</b> <span class="muted">Vedi il diff prima di modificare qualsiasi cosa.</span>`;
+  $('fixcalltext').innerHTML = `<b>${d.fixable} CVE su ${d.cves} hanno una versione corretta.</b> <span class="muted">${host ? 'Vedi quali pacchetti cambiano prima di confermare.' : 'Vedi il diff prima di modificare qualsiasi cosa.'}</span>`;
   $('plansum').textContent = `${d.fixable} CVE correggibili su ${d.cves}`;
   renderVulns();
 }
@@ -312,14 +325,14 @@ function openDrawer(i) {
         <dt>Fix</dt><dd>${v.fixed ? `<span class="fixed">${esc(v.fixed)}</span>` : '<span class="muted">nessuna versione corretta disponibile</span>'}</dd>
         ${(v.aliases || []).length ? `<dt>Alias</dt><dd class="tags">${v.aliases.map((a) => `<span>${esc(a)}</span>`).join('')}</dd>` : ''}
       </dl>
-      ${v.fixed && !v.ignored ? '<div><button class="btn primary" data-act="gofix">Correggi</button> <span class="muted">la correzione riguarda tutte le CVE correggibili dell\'immagine</span></div>' : ''}
+      ${v.fixed && !v.ignored ? '<div><button class="btn primary" data-act="gofix">Correggi</button> <span class="muted">la correzione riguarda tutte le CVE correggibili</span></div>' : ''}
       <div><h3>${v.ignored ? 'Accettata' : 'Accetta il rischio'}</h3>${v.ignored ? `<div class="accept">
           <div class="desc">${esc(v.ignored.reason)}</div>
           <div class="muted">${v.ignored.repo ? esc(v.ignored.repo) : 'tutte le immagini'} · dal ${esc(v.ignored.added)}${v.ignored.until ? ` · scade il ${esc(v.ignored.until)}` : ' · senza scadenza'}</div>
           <button class="btn" data-act="unaccept">Ripristina</button></div>` : `<div class="accept">
           <textarea class="field" id="reason" placeholder="Motivo (obbligatorio): perché non ti riguarda o la accetti" aria-label="Motivo"></textarea>
           <label class="muted">Scadenza (facoltativa) <input type="date" class="field" id="until"></label>
-          <label class="muted"><input type="checkbox" id="everywhere"> Vale per tutte le immagini, non solo ${esc(S.detail.imageRepo)}</label>
+          <label class="muted"><input type="checkbox" id="everywhere"> Vale ovunque, non solo per ${esc(imgLabel(S.detail.imageRepo))}</label>
           <button class="btn" data-act="accept">Accetta</button></div>`}</div>
       ${v.summary && v.details && !norm(v.details).startsWith(norm(v.summary).slice(0, 80)) ? `<div><h3>Sintesi</h3><div class="desc">${esc(v.summary)}</div></div>` : ''}
       <div><h3>Descrizione</h3><div class="desc">${esc(text)}</div></div>
@@ -384,7 +397,7 @@ function renderProposal() {
   $('patch').hidden = !os;
   const rest = d.cves - d.fixable;
   const label = { os: 'Pacchetto di sistema', std: 'Toolchain Go', mod: 'Modulo Go' };
-  $('proposal').innerHTML = rows.length ? `<h3>Cosa propongo: ${rows.length} aggiornamenti risolvono ${d.fixable} CVE su ${d.cves}</h3>
+  $('proposal').innerHTML = rows.length ? `<h3>${d.name === HOST ? `Da dove vengono le ${d.fixable} CVE correggibili (su ${d.cves})` : `Cosa propongo: ${rows.length} aggiornamenti risolvono ${d.fixable} CVE su ${d.cves}`}</h3>
     ${rest ? `<p class="muted">Le altre ${rest} non hanno ancora una versione corretta: restano, puoi solo accettarle.</p>` : ''}
     <div class="proptable"><table class="grid"><colgroup><col style="width:170px"><col><col style="width:22%"><col style="width:22%"><col style="width:120px"><col style="width:110px"></colgroup>
     <thead><tr><th>Tipo</th><th>Cosa aggiornare</th><th>Ora hai</th><th>Serve almeno</th><th class="num">CVE risolte</th><th>La peggiore</th></tr></thead>
@@ -430,6 +443,9 @@ function explain(c) {
 }
 
 const STEPS = {
+  hostpreview: [['Chiedo ad apt cosa cambierebbe', /./]],
+  hostupdate: [['Scarico l\'elenco dei pacchetti (serve la password)', /./]],
+  hostapply: [['Aggiorno i pacchetti (serve la password)', /./], ['Riscansiono il PC', /^Leggo/], ['Confronto prima e dopo', /interrogo OSV|vulnerabilità, scarico/]],
   base: [['Cerco le righe FROM e preparo le modifiche', /./]],
   preview: [['Copio il progetto', /Copio/], ['Calcolo le versioni da aggiornare', /^\$ go /]],
   patch: [['Costruisco la copia corretta (apt/apk scaricano i pacchetti)', /^\$ docker build/], ['Scansiono la nuova immagine', /^Estraggo/], ['Confronto prima e dopo', /interrogo OSV|vulnerabilità, scarico/]],
@@ -465,6 +481,9 @@ function renderFix() {
       <div class="muted">Può richiedere alcuni minuti. Puoi cambiare schermata, il lavoro continua.</div></div>`;
   }
   if (mine && f.error) h += `<div class="card outcard err"><h3>Non è riuscita</h3>${esc(f.error)}</div>`;
+  if (mine && f.hostplan && !f.busy) h += hostPlanHtml(f.hostplan);
+  if (mine && f.hostdone && !f.busy) h += hostDoneHtml(f.hostdone);
+  if (mine && f.updated && !f.busy) h += '<div class="card outcard success"><h3>Elenco pacchetti aggiornato</h3><div class="muted">Premi «Anteprima» per vedere cosa si può aggiornare ora.</div></div>';
   if (mine && f.preview && !f.busy) {
     const p = f.preview;
     const files = p.changes.map((c) => `<div class="file"><h4 class="mono">${esc(c.path)}</h4>
@@ -494,9 +513,32 @@ function renderFix() {
 }
 setInterval(() => { if (S.fix.busy && $('elapsed')) $('elapsed').textContent = elapsed(S.fix.start); }, 1000);
 
+function hostPlanHtml(p) {
+  const n = p.upgrades.length;
+  const missing = p.missing.length ? `<div class="banner">Per ${p.missing.length} pacchetti con CVE correggibili apt non propone nulla: ${esc(p.missing.slice(0, 8).join(', '))}${p.missing.length > 8 ? ', …' : ''}.
+    Prova «Aggiorna elenco pacchetti»; la correzione potrebbe richiedere Ubuntu Pro o il pacchetto essere bloccato.</div>` : '';
+  const old = p.oldKernels.length ? `<div class="banner">Le CVE del kernel ${esc(p.oldKernels.join(', '))} restano: è installato di riserva ma non è quello in uso. Se il kernel attuale funziona bene puoi rimuoverlo da terminale (resti senza riserva), poi premi «Riscansiona».</div>
+    <pre class="cmd">${esc(p.removeCmd)}</pre>` : '';
+  if (!n) return `<div class="card outcard"><h3>Niente da aggiornare con apt</h3>${old}${missing}</div>`;
+  return `<div class="card outcard"><h3>Aggiornerei ${n} pacchetti</h3><div class="muted">Per ora non ho toccato nulla.</div>${old}${missing}
+    <div class="proptable"><table class="grid"><colgroup><col><col style="width:30%"><col style="width:30%"></colgroup><thead><tr><th>Pacchetto</th><th>Ora</th><th>Diventa</th></tr></thead>
+    <tbody>${p.upgrades.map((u) => `<tr><td class="mono" title="${esc(u.pkg)}">${esc(u.pkg)}</td><td class="ver" title="${esc(u.from)}">${u.from ? esc(u.from) : '<span class="tag">nuovo</span>'}</td>
+      <td><span class="fixed" title="${esc(u.to)}">${esc(u.to)}</span></td></tr>`).join('')}</tbody></table></div>
+    <div class="banner">Modifica il sistema: i servizi aggiornati possono riavviarsi (Docker compreso, con i suoi container) e non c'è un annulla automatico.</div>
+    <div class="dirrow"><button class="btn primary job" data-act="hostapply">Conferma e aggiorna ${n} pacchetti</button><button class="btn" data-act="hostcancel">Annulla</button></div></div>`;
+}
+
+function hostDoneHtml({ updated, reboot, delta }) {
+  return `<div class="card outcard success"><div class="donehead"><span class="check">✓</span><div><h2>Finito: ${updated} pacchetti aggiornati</h2><div class="muted">PC riscansionato e confrontato</div></div></div>
+    ${reboot ? '<div class="banner">Riavvia il PC per completare: fino ad allora gira ancora la versione precedente.</div>' : ''}
+    <div class="deltas"><div class="delta"><span>${delta.fixableBefore}<small>correggibili prima</small></span><b>→</b><span>${delta.fixableAfter}<small>dopo</small></span></div>
+      <div class="delta"><span>${delta.before}<small>CVE totali prima</small></span><b>→</b><span>${delta.after}<small>dopo</small></span></div></div>
+    <div><b class="c-ok">${delta.fixed.length}</b> CVE risolte.${delta.fixableAfter ? ' Quelle del kernel possono restare finché il kernel precedente è installato (dopo il riavvio: <span class="mono">sudo apt autoremove</span>).' : ''}</div></div>`;
+}
+
 async function runFix(kind, field, fn, ...args) {
   if (S.fix.busy) return toast('C\'è già una correzione in corso', true);
-  const f = S.fix = { image: S.sel, kind, busy: true, start: Date.now(), log: [], preview: field === 'preview' ? null : S.fix.preview };
+  const f = S.fix = { image: S.sel, kind, busy: true, start: Date.now(), log: [], preview: field === 'preview' || S.sel === HOST ? null : S.fix.preview };
   renderFix();
   $('fixout').scrollIntoView({ behavior: 'smooth', block: 'start' });
   try {
@@ -510,7 +552,10 @@ async function runFix(kind, field, fn, ...args) {
   f.end = Date.now();
   renderFix();
   if (S.sel === f.image) $('fixout').scrollIntoView({ block: 'start' });
-  toast(f.error ? 'Operazione non riuscita' : field === 'preview' ? 'Anteprima pronta: nessun file modificato' : f.done.delta ? `Finito: creata ${f.done.delta.image}` : 'Finito: file modificati', !!f.error);
+  const ok = { preview: 'Anteprima pronta: nessun file modificato', hostplan: 'Anteprima pronta: nulla è stato modificato', hostdone: 'PC aggiornato', updated: 'Elenco pacchetti aggiornato' }[field];
+  toast(f.error ? 'Operazione non riuscita' : ok || (f.done.delta ? `Finito: creata ${f.done.delta.image}` : 'Finito: file modificati'), !!f.error);
+  if (field === 'updated') f.updated = !f.error; // RefreshApt non restituisce nulla
+  renderFix();
   S.dashSig = '';
   poll();
 }
@@ -566,11 +611,15 @@ $('preview').onclick = () => {
   runFix('preview', 'preview', 'PreviewFix', S.sel, dir);
 };
 $('patch').onclick = () => runFix('patch', 'done', 'PatchImage', S.sel);
+$('hostpreview').onclick = () => runFix('hostpreview', 'hostplan', 'PreviewHost');
+$('hostrefresh').onclick = () => runFix('hostupdate', 'updated', 'RefreshApt');
 $('fixout').addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');
   if (b?.dataset.act === 'apply') runFix('apply', 'done', 'ApplyFix', S.sel, false);
   if (b?.dataset.act === 'rebuild') runFix('rebuild', 'done', 'ApplyFix', S.sel, true);
   if (b?.dataset.act === 'open') showDetail(b.dataset.img);
+  if (b?.dataset.act === 'hostapply') runFix('hostapply', 'hostdone', 'ApplyHost');
+  if (b?.dataset.act === 'hostcancel') { S.fix = {}; renderFix(); }
   if (b?.dataset.act === 'copyrun') {
     window.runtime.ClipboardSetText(`docker run --rm -it ${b.dataset.img}`).then(() => toast('Comando copiato negli appunti'));
   }
@@ -585,10 +634,11 @@ async function renderOverview() {
   if (sig === S.sumSig) return;
   S.sumSig = sig;
   const m = await A().Summary();
-  const own = S.ov.images.filter((r) => !FIXTAG.test(r.name));
+  const own = S.ov.images.filter((r) => !FIXTAG.test(r.name) && r.name !== HOST);
+  const pc = S.ov.images.find((r) => r.name === HOST);
   const critical = own.filter((r) => r.sev.CRITICAL > 0).length;
   const mine = S.news ? S.news.items.filter((b) => imagesOf(b).length).length : null;
-  const todo = S.ov.images.filter((r) => r.state === 'new' || r.stale).length;
+  const todo = S.ov.images.filter((r) => r.state === 'new' || r.stale).length; // PC compreso
   const n = (x) => x.toLocaleString('it-IT');
   const pct = m.cves ? Math.round((m.fixable / m.cves) * 100) : 0;
   const kpi = (label, value, note, go) => `<button class="kpi" data-go="${go}"><span class="label">${label}</span><span class="value">${value}</span><span class="note">${note}</span></button>`;
@@ -602,9 +652,11 @@ async function renderOverview() {
       ${kpi('CVE distinte', n(m.cves), `in ${m.images} immagini scansionate`, 'dash')}
       ${kpi('Correggibili', n(m.fixable), `${pct}% del totale`, 'dash')}
       ${kpi('Immagini con Critical', n(critical), `su ${own.length}`, 'risk')}
-      ${kpi('Bollettini che ti riguardano', mine === null ? '–' : n(mine), todo ? `${todo} immagini da riscansionare` : 'scansioni aggiornate', 'news')}
+      ${kpi('Bollettini che ti riguardano', mine === null ? '–' : n(mine), todo ? `${todo} da riscansionare` : 'scansioni aggiornate', 'news')}
     </section>
-    <section class="card block"><h3>CVE distinte per severità</h3>
+    ${pc ? `<div class="callout"><span><b>Questo PC:</b> ${pc.time ? `${n(pc.fixable)} CVE correggibili su ${n(pc.cves)} nei pacchetti installati.` : 'non ancora controllato.'}</span>
+      <div class="spacer"></div><button class="btn" data-img="${HOST}">Apri</button></div>` : ''}
+    <section class="card block"><h3>CVE distinte nelle immagini, per severità</h3>
       <div class="sevbar">${SEVS.map((s) => seg(s, m.bySev[s] || 0, m.cves || 1)).join('')}</div>
       <div class="legend">${SEVS.map((s) => `<span><i class="dot b-${s}"></i>${SEVLBL[s]} <b>${n(m.bySev[s] || 0)}</b></span>`).join('')}</div>
     </section>
@@ -680,7 +732,7 @@ function setNews(n) {
   for (const b of n.items) for (const id of b.cves) (S.byCve[id] ||= []).push(b);
   const mine = n.items.filter((b) => imagesOf(b).length).length;
   $('newscount').textContent = mine || '';
-  $('nav-news').title = mine ? `${mine} bollettini riguardano le tue immagini` : '';
+  $('nav-news').title = mine ? `${mine} bollettini ti riguardano` : '';
   if (S.view === 'news') renderNews();
   if (S.view === 'over') renderOverview();
 }
@@ -729,16 +781,21 @@ function renderNews() {
     (!q || [b.title, b.summary, b.section, ...b.cves, ...b.products.map((p) => p.name)].join(' ').toLowerCase().includes(q)));
   S.nrows.sort((a, b) => imagesOf(b).length - imagesOf(a).length || b.date.localeCompare(a.date) || SEVS.indexOf(a.sev) - SEVS.indexOf(b.sev));
   let h = `<colgroup><col style="width:112px"><col style="width:70px"><col><col style="width:170px"><col style="width:70px"><col style="width:105px"><col style="width:160px"></colgroup>
-    <thead><tr><th>Gravità</th><th>Fonte</th><th>Titolo</th><th>Sezione</th><th class="num">CVE</th><th>Data</th><th>Nelle tue immagini</th></tr></thead><tbody>`;
+    <thead><tr><th>Gravità</th><th>Fonte</th><th>Titolo</th><th>Sezione</th><th class="num">CVE</th><th>Data</th><th>Ti riguarda</th></tr></thead><tbody>`;
   S.nrows.forEach((b, i) => {
     const m = imagesOf(b).length;
     h += `<tr data-i="${i}"><td><span class="sev-badge sev-${b.sev}">${SEVLBL[b.sev]}</span></td><td class="muted">${b.source}</td>
       <td title="${esc(b.title)}">${esc(b.title)}${b.poc ? '<span class="tag poc">PoC</span>' : ''}</td><td class="muted">${esc(b.section)}</td>
       <td class="num">${b.cves.length}</td><td class="muted">${esc(b.date)}</td>
-      <td>${m ? `<span class="state err">${m} ${m === 1 ? 'immagine' : 'immagini'}</span>` : '<span class="n0">–</span>'}</td></tr>`;
+      <td>${m ? `<span class="state err">${whereLabel(imagesOf(b))}</span>` : '<span class="n0">–</span>'}</td></tr>`;
   });
   if (!S.nrows.length) h += '<tr><td colspan="7" class="muted" style="text-align:center;height:120px">Nessun bollettino corrisponde ai filtri</td></tr>';
   $('ntable').innerHTML = h + '</tbody>';
+}
+
+function whereLabel(list) {
+  const n = list.filter((i) => i !== HOST).length;
+  return [list.includes(HOST) ? 'PC' : '', n ? `${n} ${n === 1 ? 'immagine' : 'immagini'}` : ''].filter(Boolean).join(' + ');
 }
 
 function openBulletin(b) {
@@ -747,7 +804,7 @@ function openBulletin(b) {
       <span class="sev-badge sev-${b.sev}">${SEVLBL[b.sev]}${b.score ? ` · ${b.score.toFixed(1)}` : ''}</span>${b.poc ? '<span class="tag poc">PoC pubblico</span>' : ''}<h2>${esc(b.title)}</h2></div>
       <button class="btn icon ghost" data-act="close" title="Chiudi (Esc)"><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></header>
     <div class="body">
-      <div><h3>Nelle tue immagini</h3>${imgs.length ? `<ul class="refs imgs">${imgs.map((i) => `<li><a data-img="${esc(i)}">${esc(i)}</a><div class="muted">${b.cves.filter((c) => (S.news.local[c] || []).includes(i)).map(esc).join(', ')}</div></li>`).join('')}</ul>`
+      <div><h3>Sul tuo PC e nelle immagini</h3>${imgs.length ? `<ul class="refs imgs">${imgs.map((i) => `<li><a data-img="${esc(i)}">${esc(imgLabel(i))}</a><div class="muted">${b.cves.filter((c) => (S.news.local[c] || []).includes(i)).map(esc).join(', ')}</div></li>`).join('')}</ul>`
         : '<div class="muted">Nessuna scansione locale contiene queste CVE. Le scansioni precedenti al bollettino vanno ripetute.</div>'}</div>
       <div><h3>Descrizione</h3><div class="desc">${esc(b.summary)}</div>${b.impact ? `<div class="muted">Impatto ACN: ${esc(b.impact)}</div>` : ''}</div>
       ${b.products.length ? `<div><h3>Prodotti</h3><dl class="fields">${b.products.map((p) => `<dt>${esc(p.name)}</dt><dd>${esc((p.affected || []).join('; '))}${(p.fixed || []).length ? ` → <span class="fixed">${esc(p.fixed.join('; '))}</span>` : ''}</dd>`).join('')}</dl></div>` : ''}
@@ -760,6 +817,7 @@ function openBulletin(b) {
 }
 
 $('nav-dash').onclick = showDash;
+$('nav-host').onclick = () => showDetail(HOST);
 $('nav-over').onclick = () => { switchView('over'); S.sumSig = ''; renderTop(); renderOverview(); };
 $('nav-news').onclick = showNews;
 $('nrefresh').onclick = () => loadNews(true);

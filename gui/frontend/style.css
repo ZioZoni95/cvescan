@@ -362,3 +362,4 @@ button.kpi:hover { border-color: var(--accent); }
 .bval { color: var(--muted); font-size: 12px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .bval b { color: var(--text); }
 @media (max-width: 1100px) { .overgrid { grid-template-columns: 1fr; } }
+.outcard pre.cmd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; user-select: all; }

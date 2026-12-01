@@ -61,10 +61,7 @@ func (s *Scanner) cachePath(image string) string {
 
 // Refresh rilegge l'elenco delle immagini locali (esclusi i tag <none>).
 func (s *Scanner) Refresh() error {
-	out, err := exec.Command("docker", "images", "--no-trunc", "--format", "{{.Repository}}:{{.Tag}}\t{{.ID}}").Output()
-	if err != nil {
-		return err
-	}
+	out, dockerErr := exec.Command("docker", "images", "--no-trunc", "--format", "{{.Repository}}:{{.Tag}}\t{{.ID}}").Output()
 	ignores, err := loadIgnores()
 	if err != nil {
 		return fmt.Errorf("elenco CVE accettate illeggibile: %w", err)
@@ -78,10 +75,13 @@ func (s *Scanner) Refresh() error {
 		}
 		imgs, ids[name] = append(imgs, name), id
 	}
+	if HostSupported() {
+		imgs, ids[Host] = append(imgs, Host), ""
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.images, s.ids, s.ignores = imgs, ids, ignores
-	return nil
+	return dockerErr
 }
 
 // AddImage aggiunge all'elenco un'immagine passata a mano (es. un ID).
@@ -122,7 +122,7 @@ func (s *Scanner) State(image string) State {
 	st, scanning := s.status[image]
 	r := applyIgnores(s.results[image], s.ignores)
 	return State{Result: r, Err: s.errs[image], Status: st, Scanning: scanning,
-		Stale: r != nil && (s.ids[image] != "" && r.Info.ImageID != "" && r.Info.ImageID != s.ids[image] || truncated(r))}
+		Stale: r != nil && (s.ids[image] != "" && r.Info.ImageID != "" && r.Info.ImageID != s.ids[image] || truncated(r) || image == Host && hostChanged(r.Info.Time))}
 }
 
 // Counts: totale immagini, scansionate, in corso, obsolete.

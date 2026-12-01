@@ -1,0 +1,202 @@
+package scan
+
+// Il PC stesso: pacchetti installati con apt/dpkg, e il loro aggiornamento (prima simulato, poi con pkexec).
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Host è il nome con cui il PC compare tra le "immagini" (quelle di Docker hanno sempre un tag, quindi non collide).
+const Host = "questo-pc"
+
+var hostRoot = "/" // var: i test la puntano a una cartella finta
+
+const dpkgStatus = "var/lib/dpkg/status"
+
+// HostSupported: solo sistemi con dpkg (Debian, Ubuntu e derivate).
+func HostSupported() bool {
+	_, err := os.Stat(filepath.Join(hostRoot, dpkgStatus))
+	return err == nil
+}
+
+// hostFiles legge dal PC gli stessi file che imageFiles estrae da un'immagine.
+// shortcut: solo pacchetti dpkg; snap, flatpak, pip e npm non sono controllati.
+func hostFiles() (map[string]any, error) {
+	status, err := os.ReadFile(filepath.Join(hostRoot, dpkgStatus))
+	if err != nil {
+		return nil, errors.New("questo PC non usa apt/dpkg: " + err.Error())
+	}
+	rel, err := os.ReadFile(filepath.Join(hostRoot, "etc/os-release"))
+	if err != nil {
+		return nil, err
+	}
+	osr := parseOSRelease(string(rel))
+	if ecosystem(osr) == "" {
+		return nil, errors.New("distribuzione non supportata: " + osr["PRETTY_NAME"])
+	}
+	return map[string]any{dpkgStatus: string(status), "etc/os-release": string(rel), "usr/bin/apt-get": true}, nil
+}
+
+// hostChanged: i pacchetti sono cambiati dopo la scansione (aggiornamenti fatti anche fuori da cvescan).
+func hostChanged(scanned string) bool {
+	t, err := time.ParseInLocation("2006-01-02 15:04:05", scanned, time.Local)
+	st, serr := os.Stat(filepath.Join(hostRoot, dpkgStatus))
+	return err == nil && serr == nil && st.ModTime().Truncate(time.Second).After(t)
+}
+
+type HostUpgrade struct {
+	Pkg  string `json:"pkg"`
+	From string `json:"from"` // vuoto: pacchetto nuovo tirato dentro dall'aggiornamento
+	To   string `json:"to"`
+}
+
+type HostPlan struct {
+	Upgrades []HostUpgrade `json:"upgrades"`
+	Missing  []string      `json:"missing"` // hanno una CVE con fix ma apt non propone un aggiornamento
+	// kernel installati ma non in uso con CVE: si correggono solo rimuovendoli, e cvescan non rimuove nulla
+	OldKernels []string `json:"oldKernels"`
+	RemoveCmd  string   `json:"removeCmd"`
+	targets  []string
+}
+
+var (
+	// il kernel nuovo arriva dai meta-pacchetti, che non hanno CVE proprie
+	kernelMeta = regexp.MustCompile(`^linux-(image-|headers-)?(generic|virtual|lowlatency|oem)(-hwe)?(-\d+\.\d+[a-z]?)?$`)
+	aptName    = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]*(:[a-z0-9-]+)?$`)
+	instLine   = regexp.MustCompile(`^Inst (\S+) (?:\[([^\]]*)\] )?\((\S+) `)
+	kernelVer  = regexp.MustCompile(`^linux-.*?-(\d+\.\d+\.\d+-\d+)(?:-[a-z]+)?$`)
+)
+
+func hostTargets(r *Result, status string) []string {
+	targets := upgradesFor(r).pkgs
+	if slices.ContainsFunc(targets, func(p string) bool { return strings.HasPrefix(p, "linux-") }) {
+		for _, f := range dpkgPackages(status) {
+			for bin := range f {
+				if kernelMeta.MatchString(bin) && !slices.Contains(targets, bin) {
+					targets = append(targets, bin)
+				}
+			}
+		}
+		slices.Sort(targets)
+	}
+	return targets
+}
+
+// splitOldKernels separa i pacchetti di kernel diversi da quello in uso (running) e propone come toglierli.
+func splitOldKernels(p *HostPlan, running, status string) {
+	old, rest := map[string]bool{}, []string{}
+	for _, name := range p.Missing {
+		if m := kernelVer.FindStringSubmatch(name); m != nil && running != "" && !strings.HasPrefix(running, m[1]+"-") {
+			old[m[1]] = true
+		} else {
+			rest = append(rest, name)
+		}
+	}
+	p.Missing, p.OldKernels = rest, sortedKeys(old)
+	if len(old) == 0 {
+		return
+	}
+	bins := map[string]bool{}
+	for _, f := range dpkgPackages(status) {
+		for bin := range f {
+			if m := kernelVer.FindStringSubmatch(bin); m != nil && old[m[1]] && aptName.MatchString(bin) {
+				bins[bin] = true
+			}
+		}
+	}
+	p.RemoveCmd = "sudo apt-get remove " + strings.Join(sortedKeys(bins), " ")
+}
+
+func parseSimulation(out string) ([]HostUpgrade, error) {
+	ups := []HostUpgrade{}
+	for l := range strings.SplitSeq(out, "\n") {
+		if strings.HasPrefix(l, "Remv ") {
+			return nil, errors.New("l'aggiornamento rimuoverebbe dei pacchetti: fallo a mano e controlla")
+		}
+		if m := instLine.FindStringSubmatch(l); m != nil {
+			if !aptName.MatchString(m[1]) {
+				return nil, errors.New("nome di pacchetto inatteso: " + m[1])
+			}
+			ups = append(ups, HostUpgrade{Pkg: m[1], From: m[2], To: m[3]})
+		}
+	}
+	return ups, nil
+}
+
+func simulate(targets []string, log func(string)) ([]HostUpgrade, error) {
+	args := append([]string{"LC_ALL=C", "apt-get", "-s", "--no-remove", "install", "--only-upgrade"}, targets...)
+	out, err := runIn("", log, "env", args...)
+	if err != nil {
+		return nil, err
+	}
+	return parseSimulation(out)
+}
+
+// PreviewHost chiede ad apt cosa cambierebbe. Non serve root e non modifica nulla.
+func PreviewHost(r *Result, log func(string)) (*HostPlan, error) {
+	status, err := os.ReadFile(filepath.Join(hostRoot, dpkgStatus))
+	if err != nil {
+		return nil, err
+	}
+	p := &HostPlan{Missing: []string{}, OldKernels: []string{}, Upgrades: []HostUpgrade{}, targets: hostTargets(r, string(status))}
+	if len(p.targets) == 0 {
+		return p, nil
+	}
+	if p.Upgrades, err = simulate(p.targets, log); err != nil {
+		return nil, err
+	}
+	done := map[string]bool{}
+	for _, u := range p.Upgrades {
+		name, _, _ := strings.Cut(u.Pkg, ":")
+		done[name] = true
+	}
+	for _, t := range upgradesFor(r).pkgs {
+		if !done[t] {
+			p.Missing = append(p.Missing, t)
+		}
+	}
+	running, _ := os.ReadFile(filepath.Join(hostRoot, "proc/sys/kernel/osrelease"))
+	splitOldKernels(p, strings.TrimSpace(string(running)), string(status))
+	return p, nil
+}
+
+// aptInstallArgs: solo i pacchetti già installati (le dipendenze nuove le tira dentro apt), nessuna rimozione,
+// e i file di configurazione modificati restano quelli dell'utente.
+func aptInstallArgs(ups []HostUpgrade) []string {
+	args := []string{"env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", "--no-remove", "--only-upgrade",
+		"-o", "Dpkg::Options::=--force-confold"}
+	for _, u := range ups {
+		if u.From != "" {
+			args = append(args, u.Pkg)
+		}
+	}
+	return args
+}
+
+// Apply esegue l'aggiornamento mostrato; la password la chiede il sistema (pkexec).
+func (p *HostPlan) Apply(log func(string)) error {
+	if len(p.Upgrades) == 0 {
+		return errors.New("niente da aggiornare")
+	}
+	now, err := simulate(p.targets, log)
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(now, p.Upgrades) {
+		return errors.New("apt ora propone modifiche diverse da quelle mostrate: rifai l'anteprima")
+	}
+	_, err = runIn("", log, "pkexec", aptInstallArgs(p.Upgrades)...)
+	return err
+}
+
+// RefreshApt scarica l'elenco aggiornato dei pacchetti (apt-get update).
+func RefreshApt(log func(string)) error {
+	_, err := runIn("", log, "pkexec", "apt-get", "update")
+	return err
+}

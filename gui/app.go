@@ -13,6 +13,7 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -37,6 +38,8 @@ type App struct {
 	job          sync.Mutex // una correzione alla volta; protegge preview
 	preview      *scan.FixPreview
 	previewImage string
+	hostPlan     *scan.HostPlan
+	installing   atomic.Bool // apt sta modificando il PC: la finestra non si chiude
 
 	botJob sync.Mutex // un solo scaricamento dei bollettini alla volta
 }
@@ -166,6 +169,15 @@ func Run(sc *scan.Scanner) error {
 		AssetServer:      &assetserver.Options{Assets: assets},
 		OnStartup:        func(ctx context.Context) { a.ctx = ctx },
 		Bind:             []any{a},
-		Linux:            &linux.Options{Icon: iconPNG, ProgramName: "cvescan"},
+		// chiudere a metà lascerebbe dpkg interrotto
+		OnBeforeClose: func(ctx context.Context) bool {
+			if !a.installing.Load() {
+				return false
+			}
+			runtime.MessageDialog(ctx, runtime.MessageDialogOptions{Type: runtime.WarningDialog, Title: "cvescan",
+				Message: "Aggiornamento del PC in corso: attendi che finisca prima di chiudere."})
+			return true
+		},
+		Linux: &linux.Options{Icon: iconPNG, ProgramName: "cvescan"},
 	})
 }

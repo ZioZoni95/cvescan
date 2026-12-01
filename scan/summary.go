@@ -36,7 +36,7 @@ func Summarize(results []*Result, top int) Summary {
 	worst, fixable := map[string]int{}, map[string]bool{}
 	ups := map[Upgrade]*agg{}
 	for _, r := range results {
-		if r == nil || fixedTag.MatchString(r.Info.Image) {
+		if r == nil || r.Info.Image == Host || fixedTag.MatchString(r.Info.Image) {
 			continue
 		}
 		s.Images++

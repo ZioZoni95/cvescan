@@ -9,7 +9,7 @@
 <body>
 <header class="top">
   <div class="brand"><img src="icon.svg" alt=""><span>cvescan</span></div>
-  <div class="seg nav"><button id="nav-over" class="on">Panoramica</button><button id="nav-dash">Immagini</button><button id="nav-fixed">Immagini corrette <span class="n" id="fixedcount"></span></button><button id="nav-news">Bollettini <span class="n" id="newscount"></span></button></div>
+  <div class="seg nav"><button id="nav-over" class="on">Panoramica</button><button id="nav-host">Questo PC <span class="n" id="hostcount"></span></button><button id="nav-dash">Immagini</button><button id="nav-fixed">Immagini corrette <span class="n" id="fixedcount"></span></button><button id="nav-news">Bollettini <span class="n" id="newscount"></span></button></div>
   <nav class="crumbs" id="crumbs"></nav>
   <div class="spacer"></div>
   <span class="topstats" id="topstats"></span>
@@ -44,7 +44,7 @@
 <main id="news" class="view" hidden>
   <div class="toolbar">
     <div class="seg" id="nsource"></div>
-    <label class="toggle"><input type="checkbox" id="nmine"><span></span>Solo nelle mie immagini</label>
+    <label class="toggle"><input type="checkbox" id="nmine"><span></span>Solo quelli che mi riguardano</label>
     <div class="spacer"></div>
     <span class="muted" id="nupdated"></span>
     <label class="search"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
@@ -65,6 +65,7 @@
   </div>
   <div class="meta" id="dmeta"></div>
   <div class="banner" id="dstale" hidden>I risultati non sono aggiornati (immagine ricostruita, o scansione incompleta di una versione precedente di cvescan): premi «Riscansiona».</div>
+  <div class="banner" id="hoststale" hidden>I pacchetti del PC sono cambiati dopo la scansione: premi «Riscansiona».</div>
 
   <div id="dbody">
     <div class="callout" id="fixcall"><span id="fixcalltext"></span><div class="spacer"></div><button class="btn primary" data-act="gofix">Correggi le CVE</button></div>
@@ -86,6 +87,15 @@
     <section id="tab-plan" hidden>
       <div id="fixout"></div>
       <div class="card block" id="proposal"></div>
+      <div class="card fixcard" id="hostfix" hidden>
+        <h3>Aggiorna questo PC</h3>
+        <ol><li><b>Anteprima</b>: chiede ad apt quali pacchetti cambierebbero. Non modifica nulla.</li>
+          <li>Controlli l'elenco e confermi; il sistema ti chiede la password.</li>
+          <li>cvescan riscansiona e confronta. Nessun pacchetto viene rimosso.</li></ol>
+        <p class="muted">Controlla solo i pacchetti apt: snap, flatpak, pip e npm sono esclusi.</p>
+        <div class="dirrow"><button class="btn primary job" id="hostpreview">Anteprima</button>
+          <button class="btn job" id="hostrefresh" title="apt-get update: chiede la password">Aggiorna elenco pacchetti</button></div>
+      </div>
       <div class="fixgrid" id="fixgrid">
         <div class="card fixcard" id="a-own">
           <h3>A · Correggi il tuo progetto <span class="tag">consigliato</span></h3>

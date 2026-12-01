@@ -347,8 +347,14 @@ func queryOSV(keys []Pkg) ([][]string, error) {
 
 // Scan esegue la scansione completa di un'immagine. log riceve i messaggi di avanzamento.
 func Scan(image string, log func(string)) (*Result, error) {
-	log("Estraggo " + image + " ...")
-	files, err := imageFiles(image)
+	read := imageFiles
+	if image == Host {
+		log("Leggo i pacchetti installati su questo PC ...")
+		read = func(string) (map[string]any, error) { return hostFiles() }
+	} else {
+		log("Estraggo " + image + " ...")
+	}
+	files, err := read(image)
 	if err != nil {
 		return nil, err
 	}
@@ -370,7 +376,7 @@ func Scan(image string, log func(string)) (*Result, error) {
 			info.PkgManager = pm
 		}
 	}
-	if id, err := exec.Command("docker", "image", "inspect", "-f", "{{.Id}}", image).Output(); err == nil {
+	if id, err := exec.Command("docker", "image", "inspect", "-f", "{{.Id}}", image).Output(); err == nil && image != Host {
 		info.ImageID = strings.TrimSpace(string(id))
 	}
 	res := &Result{Info: info, Vulns: []Vuln{}}

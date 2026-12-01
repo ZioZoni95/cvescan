@@ -57,6 +57,13 @@ func FixPlan(r *Result) []string {
 		fmt.Sprintf("# Piano di correzione per %s (%s)", r.Info.Image, r.Info.OS),
 		fmt.Sprintf("# %d CVE correggibili su %d", uniq(r.Vulns, hasFix), uniq(r.Vulns, all)), "",
 	}
+	if r.Info.Image == Host {
+		if len(u.pkgs) > 0 {
+			plan = append(plan, "# Pacchetti installati su questo PC (il kernel nuovo vale dopo il riavvio)",
+				"sudo apt-get update", "sudo apt-get install --only-upgrade "+strings.Join(u.pkgs, " "))
+		}
+		return plan
+	}
 	var osv, gov []Vuln
 	for _, v := range r.Vulns {
 		if v.Fixed == "" {

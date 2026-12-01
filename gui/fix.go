@@ -4,6 +4,8 @@ package gui
 
 import (
 	"errors"
+	"fmt"
+	"os"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
@@ -112,7 +114,7 @@ func (a *App) PatchImage(image string) (FixOutcome, error) {
 }
 
 func (a *App) verify(before *scan.Result, tag string, log func(string)) (*scan.Delta, error) {
-	if err := a.sc.Refresh(); err != nil {
+	if err := a.sc.Refresh(); err != nil && tag != scan.Host {
 		return nil, err
 	}
 	after, err := a.sc.ScanNow(tag, log)
@@ -124,6 +126,63 @@ func (a *App) verify(before *scan.Result, tag string, log func(string)) (*scan.D
 	}
 	d := scan.Compare(before, after)
 	return &d, nil
+}
+
+// PreviewHost simula l'aggiornamento del PC; il piano resta nel backend.
+func (a *App) PreviewHost() (*scan.HostPlan, error) {
+	r, log, err := a.start(scan.Host)
+	if err != nil {
+		return nil, err
+	}
+	defer a.job.Unlock()
+	a.hostPlan, err = scan.PreviewHost(r, log)
+	return a.hostPlan, err
+}
+
+// HostOutcome: cosa è stato aggiornato sul PC e il confronto prima/dopo.
+type HostOutcome struct {
+	Updated int         `json:"updated"`
+	Reboot  bool        `json:"reboot"`
+	Delta   *scan.Delta `json:"delta"`
+}
+
+func (a *App) ApplyHost() (HostOutcome, error) {
+	var out HostOutcome
+	before, log, err := a.start(scan.Host)
+	if err != nil {
+		return out, err
+	}
+	defer a.job.Unlock()
+	p := a.hostPlan
+	if p == nil {
+		return out, errors.New("prima calcola l'anteprima")
+	}
+	a.hostPlan = nil
+	a.installing.Store(true)
+	err = p.Apply(log)
+	a.installing.Store(false)
+	if err != nil {
+		return out, err
+	}
+	out.Updated = len(p.Upgrades)
+	_, statErr := os.Stat("/var/run/reboot-required")
+	out.Reboot = statErr == nil
+	out.Delta, err = a.verify(before, scan.Host, log)
+	if err != nil {
+		err = fmt.Errorf("pacchetti aggiornati, ma la verifica non è riuscita (premi «Riscansiona»): %w", err)
+	}
+	return out, err
+}
+
+// RefreshApt aggiorna l'elenco dei pacchetti disponibili.
+func (a *App) RefreshApt() error {
+	_, log, err := a.start(scan.Host)
+	if err != nil {
+		return err
+	}
+	defer a.job.Unlock()
+	a.hostPlan = nil
+	return scan.RefreshApt(log)
 }
 
 func (a *App) BaseUsers(image string) ([]scan.BaseUse, error) {
