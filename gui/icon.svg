@@ -1,22 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
-  <!-- solo path pieni (niente stroke né rx): il rasterizzatore SVG di Fyne sbaglia i contorni a piccole dimensioni -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#3d6bff"/>
-      <stop offset="1" stop-color="#1b2a8f"/>
+      <stop offset="0" stop-color="#262a35"/>
+      <stop offset="1" stop-color="#0c0e13"/>
     </linearGradient>
+    <linearGradient id="sh" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#c9ced9"/>
+    </linearGradient>
+    <filter id="glow" x="-20%" y="-200%" width="140%" height="500%">
+      <feGaussianBlur stdDeviation="10"/>
+    </filter>
+    <clipPath id="shield">
+      <path d="M256 92 L380 138 V246 C380 330 328 386 256 418 C184 386 132 330 132 246 V138 Z"/>
+    </clipPath>
   </defs>
-  <path d="M70 12 H186 C224 12 244 32 244 70 V186 C244 224 224 244 186 244 H70 C32 244 12 224 12 186 V70 C12 32 32 12 70 12 Z" fill="url(#bg)"/>
-  <!-- container isometrico -->
-  <path d="M128 58 L196 96 L128 134 L60 96 Z" fill="#ffffff"/>
-  <path d="M60 96 L128 134 L128 210 L60 172 Z" fill="#c9d4ff"/>
-  <path d="M196 96 L128 134 L128 210 L196 172 Z" fill="#8fa3f7"/>
-  <!-- nervature laterali -->
-  <path d="M82 118 L90 122.5 L90 182.5 L82 178 Z" fill="#aebdff"/>
-  <path d="M104 130.5 L112 135 L112 195 L104 190.5 Z" fill="#aebdff"/>
-  <path d="M174 118 L166 122.5 L166 182.5 L174 178 Z" fill="#7186e6"/>
-  <path d="M152 130.5 L144 135 L144 195 L152 190.5 Z" fill="#7186e6"/>
-  <!-- fascio di scansione -->
-  <rect x="36" y="138" width="184" height="22" rx="11" fill="#34f5b0" fill-opacity="0.28"/>
-  <rect x="36" y="145" width="184" height="8" rx="4" fill="#34f5b0"/>
+  <rect x="24" y="24" width="464" height="464" rx="108" fill="url(#bg)"/>
+  <rect x="25.5" y="25.5" width="461" height="461" rx="106.5" fill="none" stroke="#ffffff" stroke-opacity="0.10" stroke-width="3"/>
+  <path d="M256 92 L380 138 V246 C380 330 328 386 256 418 C184 386 132 330 132 246 V138 Z" fill="url(#sh)"/>
+  <g clip-path="url(#shield)">
+    <rect x="120" y="248" width="272" height="170" fill="#10b981" fill-opacity="0.16"/>
+  </g>
+  <rect x="96" y="238" width="320" height="20" rx="10" fill="#34d399" filter="url(#glow)" opacity="0.9"/>
+  <rect x="96" y="240" width="320" height="16" rx="8" fill="#34d399"/>
 </svg>

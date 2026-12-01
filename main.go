@@ -15,7 +15,7 @@ import (
 	"cvescan/tui"
 )
 
-// runGUI è impostata da main_gui.go solo nelle build con -tags gui (Fyne richiede CGO).
+// runGUI è impostata da main_gui.go solo nelle build con -tags gui (la webview richiede CGO).
 var runGUI func(*scan.Scanner) error
 
 func main() {
@@ -26,7 +26,7 @@ func main() {
 	}
 	if len(args) > 0 && args[0] == "gui" {
 		if runGUI == nil {
-			fail("questo binario è senza GUI: compila con  go build -tags gui")
+			fail("questo binario è senza GUI: compila con  make gui")
 		}
 		if err := runGUI(scan.NewScanner()); err != nil {
 			fail(err.Error())

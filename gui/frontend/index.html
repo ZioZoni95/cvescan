@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cvescan</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img src="icon.svg" alt=""><span>cvescan</span></div>
+  <nav class="crumbs" id="crumbs"></nav>
+  <div class="spacer"></div>
+  <span class="topstats" id="topstats"></span>
+  <button class="btn ghost" id="refresh" title="Rileggi le immagini locali da Docker">
+    <svg viewBox="0 0 16 16"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3"/></svg>Aggiorna</button>
+  <button class="btn primary" id="scanall">
+    <svg viewBox="0 0 16 16"><path d="M2.5 3.5 8 8l-5.5 4.5zM8 3.5 13.5 8 8 12.5z" class="fill"/></svg>Scansiona tutte</button>
+</header>
+
+<main id="dash" class="view">
+  <section class="kpis" id="kpis"></section>
+  <div class="toolbar">
+    <label class="search"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
+      <input id="iq" placeholder="Cerca immagine" spellcheck="false"><kbd>/</kbd></label>
+    <div class="seg" id="ifilter"></div>
+    <div class="spacer"></div>
+    <span class="muted" id="icount"></span>
+  </div>
+  <div class="card tablewrap"><table class="grid" id="itable"></table></div>
+</main>
+
+<main id="detail" class="view" hidden>
+  <div class="dhead">
+    <button class="btn icon" id="back" title="Torna alle immagini (Esc)"><svg viewBox="0 0 16 16"><path d="M10 3 5 8l5 5"/></svg></button>
+    <div class="dtitle"><h1 id="dname"></h1><div class="muted mono" id="drepo"></div></div>
+    <div class="spacer"></div>
+    <button class="btn ghost" id="export"><svg viewBox="0 0 16 16"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg>Esporta</button>
+    <button class="btn primary" id="rescan"><svg viewBox="0 0 16 16"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3"/></svg><span>Riscansiona</span></button>
+  </div>
+  <div class="meta" id="dmeta"></div>
+  <div class="banner" id="dstale" hidden>L'immagine è stata ricostruita dopo l'ultima scansione: i risultati potrebbero non essere aggiornati.</div>
+
+  <div id="dbody">
+    <div class="tabs">
+      <button data-tab="vulns" class="on">Vulnerabilità <span class="count" id="tcount"></span></button>
+      <button data-tab="plan">Piano di correzione</button>
+    </div>
+    <section id="tab-vulns">
+      <div class="toolbar">
+        <div class="seg sev" id="sevf"></div>
+        <label class="toggle"><input type="checkbox" id="fixonly"><span></span>Solo con fix</label>
+        <div class="spacer"></div>
+        <label class="search"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
+          <input id="vq" placeholder="Cerca CVE, pacchetto, testo" spellcheck="false"><kbd>/</kbd></label>
+      </div>
+      <div class="card tablewrap"><table class="grid" id="vtable"></table></div>
+    </section>
+    <section id="tab-plan" hidden>
+      <div class="card plan">
+        <div class="planhead"><span class="muted" id="plansum"></span><div class="spacer"></div>
+          <button class="btn ghost" id="copyplan"><svg viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5v-1h-8v8h1"/></svg>Copia</button></div>
+        <pre id="plan"></pre>
+      </div>
+    </section>
+  </div>
+  <div class="empty" id="dempty" hidden></div>
+</main>
+
+<aside class="drawer" id="drawer" hidden></aside>
+<div class="scrim" id="scrim" hidden></div>
+<div class="toasts" id="toasts"></div>
+<script src="app.js"></script>
+</body>
+</html>
