@@ -51,3 +51,21 @@ func TestTruncated(t *testing.T) {
 		t.Fatal("scansione completa segnata come tagliata")
 	}
 }
+
+func TestFetchAllKeepsOnlyWantedPackages(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"id":"X","affected":[{"package":{"name":"linux","ecosystem":"Ubuntu:26.04:LTS"},"ranges":[{"events":[{"fixed":"2"}]}]},
+			{"package":{"name":"linux-aws","ecosystem":"Ubuntu:26.04:LTS"}}]}`))
+	}))
+	defer srv.Close()
+	old := osvURL
+	osvURL = srv.URL
+	defer func() { osvURL = old }()
+	got, err := fetchAll([]string{"X"}, true, map[[2]string]bool{{"linux", "Ubuntu:26.04:LTS"}: true})
+	if err != nil || len(got["X"].Affected) != 1 || fixedVersion(got["X"], "linux", "Ubuntu:26.04:LTS", "1") != "2" {
+		t.Fatal(got["X"], err)
+	}
+	if got, _ := fetchAll([]string{"X"}, true, nil); len(got["X"].Affected) != 0 {
+		t.Fatal("senza pacchetti richiesti non si tiene nulla")
+	}
+}

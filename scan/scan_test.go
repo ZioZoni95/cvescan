@@ -44,16 +44,7 @@ func TestSeverity(t *testing.T) {
 		t.Error(got)
 	}
 	d := &osvVuln{}
-	d.Affected = make([]struct {
-		Package struct {
-			Name      string `json:"name"`
-			Ecosystem string `json:"ecosystem"`
-		} `json:"package"`
-		Ranges []struct {
-			Events []map[string]string `json:"events"`
-		} `json:"ranges"`
-		EcosystemSpecific map[string]any `json:"ecosystem_specific"`
-	}, 1)
+	d.Affected = make([]affected, 1)
 	d.Affected[0].Package.Name, d.Affected[0].Package.Ecosystem = "glibc", "Debian:13"
 	d.Affected[0].EcosystemSpecific = map[string]any{"urgency": "unimportant"}
 	if vendorSeverity(d, "glibc", "Debian:13") != "LOW" || vendorSeverity(d, "glibc", "Debian:12") != "" {

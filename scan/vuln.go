@@ -41,20 +41,22 @@ type osvVuln struct {
 		Type  string `json:"type"`
 		Score string `json:"score"`
 	} `json:"severity"`
-	Affected []struct {
-		Package struct {
-			Name      string `json:"name"`
-			Ecosystem string `json:"ecosystem"`
-		} `json:"package"`
-		Ranges []struct {
-			Events []map[string]string `json:"events"`
-		} `json:"ranges"`
-		EcosystemSpecific map[string]any `json:"ecosystem_specific"`
-	} `json:"affected"`
+	Affected         []affected     `json:"affected"`
 	DatabaseSpecific map[string]any `json:"database_specific"`
 	References       []struct {
 		URL string `json:"url"`
 	} `json:"references"`
+}
+
+type affected struct {
+	Package struct {
+		Name      string `json:"name"`
+		Ecosystem string `json:"ecosystem"`
+	} `json:"package"`
+	Ranges []struct {
+		Events []map[string]string `json:"events"`
+	} `json:"ranges"`
+	EcosystemSpecific map[string]any `json:"ecosystem_specific"`
 }
 
 // Vuln è una riga del report: una vulnerabilità su un pacchetto.
@@ -262,7 +264,9 @@ func getVulnOnce(id string) (*osvVuln, error) {
 }
 
 // fetchAll scarica i record in parallelo (16 alla volta). strict: un errore interrompe; altrimenti il record manca.
-func fetchAll(ids []string, strict bool) (map[string]*osvVuln, error) {
+// Di ogni record si tengono solo le voci "affected" dei pacchetti in keep (nome, ecosistema): quelli di Ubuntu
+// elencano ogni variante del kernel (~500 KB l'uno) e migliaia insieme occupavano gigabyte di RAM.
+func fetchAll(ids []string, strict bool, keep map[[2]string]bool) (map[string]*osvVuln, error) {
 	out := map[string]*osvVuln{}
 	var mu sync.Mutex
 	var firstErr error
@@ -274,6 +278,10 @@ func fetchAll(ids []string, strict bool) (map[string]*osvVuln, error) {
 		go func() {
 			defer func() { <-sem; wg.Done() }()
 			v, err := getVuln(id)
+			if err == nil {
+				v.Affected = slices.DeleteFunc(v.Affected, func(a affected) bool { return !keep[[2]string{a.Package.Name, a.Package.Ecosystem}] })
+				v.Affected = slices.Clip(v.Affected) // libera l'array originale, con le voci scartate
+			}
 			mu.Lock()
 			defer mu.Unlock()
 			if err == nil {
@@ -415,7 +423,11 @@ func Scan(image string, log func(string)) (*Result, error) {
 		ids = append(ids, id)
 	}
 	log(fmt.Sprintf("%d vulnerabilità, scarico i dettagli ...", len(ids)))
-	details, err := fetchAll(ids, true)
+	keep := map[[2]string]bool{}
+	for _, k := range keys {
+		keep[[2]string{k.Name, k.Eco}] = true
+	}
+	details, err := fetchAll(ids, true, keep)
 	if err != nil {
 		return nil, err
 	}
@@ -431,7 +443,7 @@ func Scan(image string, log func(string)) (*Result, error) {
 	for a := range aliasSet {
 		aliases = append(aliases, a)
 	}
-	extra, _ := fetchAll(aliases, false) // molti CVE-xxx non esistono su OSV: si ignorano
+	extra, _ := fetchAll(aliases, false, nil) // molti CVE-xxx non esistono su OSV: si ignorano
 
 	for _, h := range hits {
 		d := details[h.id]
