@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"testing"
 )
@@ -32,7 +33,7 @@ func TestQueryOSVPages(t *testing.T) {
 	old := osvURL
 	osvURL = srv.URL
 	defer func() { osvURL = old }()
-	got, err := queryOSV([]Pkg{{Name: "a", Version: "small"}, {Name: "b", Version: "big"}})
+	got, err := queryOSVt([]Pkg{{Name: "a", Version: "small"}, {Name: "b", Version: "big"}})
 	if err != nil || !slices.Equal(got[0], []string{"small"}) || !slices.Equal(got[1], []string{"big", "big+", "big++"}) {
 		t.Fatal(got, err)
 	}
@@ -61,11 +62,47 @@ func TestFetchAllKeepsOnlyWantedPackages(t *testing.T) {
 	old := osvURL
 	osvURL = srv.URL
 	defer func() { osvURL = old }()
-	got, err := fetchAll([]string{"X"}, true, map[[2]string]bool{{"linux", "Ubuntu:26.04:LTS"}: true})
+	got, err := fetchAll([]string{"X"}, true, map[[2]string]bool{{"linux", "Ubuntu:26.04:LTS"}: true}, nil)
 	if err != nil || len(got["X"].Affected) != 1 || fixedVersion(got["X"], "linux", "Ubuntu:26.04:LTS", "1") != "2" {
 		t.Fatal(got["X"], err)
 	}
-	if got, _ := fetchAll([]string{"X"}, true, nil); len(got["X"].Affected) != 0 {
+	if got, _ := fetchAll([]string{"X"}, true, nil, nil); len(got["X"].Affected) != 0 {
 		t.Fatal("senza pacchetti richiesti non si tiene nulla")
+	}
+}
+
+func queryOSVt(keys []Pkg) ([][]string, error) { return queryOSV(keys, map[string]string{}) }
+
+// i test non leggono né scrivono la cache vera dell'utente
+func TestMain(m *testing.M) {
+	osvCache = ""
+	os.Exit(m.Run())
+}
+
+func TestVulnCache(t *testing.T) {
+	calls, mod := 0, "2026-01-01T10:00:00.123456789Z"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.Write([]byte(`{"id":"X","modified":"` + mod + `"}`))
+	}))
+	defer srv.Close()
+	old := osvURL
+	osvURL, osvCache = srv.URL, t.TempDir()
+	defer func() { osvURL, osvCache = old, "" }()
+	get := func(m string) string {
+		v, err := getVuln("X", m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.Modified
+	}
+	get("2026-01-01T10:00:00.123456Z")
+	get("2026-01-01T10:00:00.123456Z")
+	if get("") != mod || calls != 1 {
+		t.Fatal("doveva usare la copia su disco", calls)
+	}
+	mod = "2026-01-02T10:00:00Z"
+	if get(mod) != mod || calls != 2 {
+		t.Fatal("un record modificato va riscaricato", calls)
 	}
 }

@@ -42,7 +42,7 @@ Servono Go 1.26+ e Docker. Per la GUI anche `gcc libgtk-3-dev libwebkit2gtk-4.1-
 ## Nella GUI
 
 - **Panoramica, Immagini, Immagini corrette** (tag `-patched` / `-cvefix`).
-- **Questo PC**: controlla i pacchetti installati. «Anteprima» simula l'aggiornamento con apt; dopo la conferma e la password (`pkexec`) aggiorna solo quei pacchetti, senza rimuoverne, e riscansiona. I kernel più vecchi di quello in uso si possono rimuovere con un pulsante e una conferma a parte. Anche i bollettini tengono conto del PC.
+- **Questo PC**: controlla i pacchetti installati. «Anteprima» simula l'aggiornamento con apt; dopo la conferma e la password (`pkexec`) aggiorna solo quei pacchetti, senza rimuoverne, e riscansiona. Nella tabella delle CVE correggibili si può aggiornare anche un solo pacchetto apt; per npm e Python c'è «Copia comando». I kernel più vecchi di quello in uso si possono rimuovere con un pulsante e una conferma a parte. Anche i bollettini tengono conto del PC.
 - **Accetta il rischio** (clic su una CVE): con motivo e scadenza, per un repository o per tutte le immagini.
 - **Correggi**: modifiche ai sorgenti con anteprima (`go.mod`, `Dockerfile`), copia corretta dell'immagine (solo apt/apk), oppure cambio del `FROM` nei progetti che usano un'immagine base. Non fa commit né push.
 - **Bollettini** (facoltativo): richiede un `cve_bot` Python separato, non incluso; cvescan ne riusa le fonti e i filtri definiti nel codice (non le variabili d'ambiente), senza inviare nulla su Telegram.
@@ -56,7 +56,7 @@ Servono Go 1.26+ e Docker. Per la GUI anche `gcc libgtk-3-dev libwebkit2gtk-4.1-
 | `~/.config/cvescan/ignore.json` | CVE accettate |
 | `~/.config/cvescan/projects.json` | cartella di progetto per immagine |
 | `~/.config/cvescan/bot_dir`, `theme` | cartella del bot, tema |
-| `~/.cache/cvescan/` | scansioni e bollettini (si può cancellare) |
+| `~/.cache/cvescan/` | scansioni, bollettini e record OSV scaricati (si può cancellare) |
 
 ## Limiti
 

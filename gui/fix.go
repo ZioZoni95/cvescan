@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
@@ -128,15 +129,24 @@ func (a *App) verify(before *scan.Result, tag string, log func(string)) (*scan.D
 	return &d, nil
 }
 
-// PreviewHost simula l'aggiornamento del PC; il piano resta nel backend.
-func (a *App) PreviewHost() (*scan.HostPlan, error) {
+// PreviewHost simula l'aggiornamento del PC; il piano resta nel backend. only: un solo pacchetto sorgente, "" = tutti.
+func (a *App) PreviewHost(only string) (*scan.HostPlan, error) {
 	r, log, err := a.start(scan.Host)
 	if err != nil {
 		return nil, err
 	}
 	defer a.job.Unlock()
-	a.hostPlan, err = scan.PreviewHost(r, log)
+	a.hostPlan, err = scan.PreviewHost(onlyPkg(r, only), log)
 	return a.hostPlan, err
+}
+
+func onlyPkg(r *scan.Result, pkg string) *scan.Result {
+	if pkg == "" {
+		return r
+	}
+	c := *r
+	c.Vulns = slices.DeleteFunc(slices.Clone(r.Vulns), func(v scan.Vuln) bool { return v.Pkg != pkg })
+	return &c
 }
 
 // HostOutcome: cosa è cambiato sul PC e il confronto prima/dopo.

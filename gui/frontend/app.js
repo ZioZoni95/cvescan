@@ -375,6 +375,15 @@ async function changeAccept(fn, ...args) {
 
 /* ---------- risolvi ---------- */
 
+// sul PC ogni riga si può correggere da sola: apt con anteprima e conferma, npm e Python copiando il comando
+const shq = (s) => `'${s.replaceAll("'", "'\\''")}'`;
+function rowAction(g) {
+  if (g.kind === 'os') return `<button class="btn small job" data-one="${esc(g.pkg)}" title="Mostra cosa cambierebbe solo per questo pacchetto">Aggiorna</button>`;
+  if ((g.kind !== 'npm' && g.kind !== 'PyPI') || !/^[0-9][\w.+!-]*$/.test(g.fixed)) return '';
+  const cmd = [...g.bins].map((d) => (g.kind === 'npm' ? `(cd ${shq(d)} && npm update ${g.pkg})` : `${shq(`${d}/bin/pip`)} install ${shq(`${g.pkg}>=${g.fixed}`)}`)).join('\n');
+  return `<button class="btn small" data-cmd="${esc(cmd)}" title="${esc(cmd)}">Copia comando</button>`;
+}
+
 // raggruppa le CVE correggibili per ciò che va aggiornato
 function renderProposal() {
   const d = S.detail;
@@ -399,12 +408,12 @@ function renderProposal() {
   const label = { os: 'Pacchetto di sistema', std: 'Toolchain Go', mod: 'Modulo Go', npm: 'npm', PyPI: 'Python' };
   $('proposal').innerHTML = rows.length ? `<h3>${d.name === HOST ? `Da dove vengono le ${d.fixable} CVE correggibili (su ${d.cves})` : `Cosa propongo: ${rows.length} aggiornamenti risolvono ${d.fixable} CVE su ${d.cves}`}</h3>
     ${rest ? `<p class="muted">Le altre ${rest} non hanno ancora una versione corretta: restano, puoi solo accettarle.</p>` : ''}
-    <div class="proptable"><table class="grid"><colgroup><col style="width:170px"><col><col style="width:22%"><col style="width:22%"><col style="width:120px"><col style="width:110px"></colgroup>
-    <thead><tr><th>Tipo</th><th>Cosa aggiornare</th><th>Ora hai</th><th>Serve almeno</th><th class="num">CVE risolte</th><th>La peggiore</th></tr></thead>
+    <div class="proptable"><table class="grid"><colgroup><col style="width:170px"><col><col style="width:22%"><col style="width:22%"><col style="width:120px"><col style="width:110px">${d.name === HOST ? '<col style="width:160px">' : ''}</colgroup>
+    <thead><tr><th>Tipo</th><th>Cosa aggiornare</th><th>Ora hai</th><th>Serve almeno</th><th class="num">CVE risolte</th><th>La peggiore</th>${d.name === HOST ? '<th></th>' : ''}</tr></thead>
     <tbody>${rows.map((g) => `<tr><td class="muted">${label[g.kind]}</td><td title="${esc([...g.bins].join(', '))}">${g.kind === 'std' ? 'Go (libreria standard)' : esc(g.pkg)}${
       g.kind === 'os' && !g.bins.has(g.pkg) ? ` <span class="muted">(${esc([...g.bins][0])}${g.bins.size > 1 ? ` +${g.bins.size - 1}` : ''})</span>` : ''}</td>
       <td class="ver" title="${esc(g.ver)}">${esc(g.ver)}</td><td><span class="fixed" title="${esc(g.fixed)}">${esc(g.fixed)}</span></td><td class="num">${g.ids.size}</td>
-      <td><span class="sev-badge sev-${SEVS[g.worst]}">${SEVLBL[SEVS[g.worst]]}</span></td></tr>`).join('')}</tbody></table></div>`
+      <td><span class="sev-badge sev-${SEVS[g.worst]}">${SEVLBL[SEVS[g.worst]]}</span></td>${d.name === HOST ? `<td class="num">${rowAction(g)}</td>` : ''}</tr>`).join('')}</tbody></table></div>`
     : '<h3>Niente da correggere</h3><p class="muted">Nessuna CVE ha ancora una versione corretta.</p>';
 }
 
@@ -615,7 +624,12 @@ $('preview').onclick = () => {
   runFix('preview', 'preview', 'PreviewFix', S.sel, dir);
 };
 $('patch').onclick = () => runFix('patch', 'done', 'PatchImage', S.sel);
-$('hostpreview').onclick = () => runFix('hostpreview', 'hostplan', 'PreviewHost');
+$('hostpreview').onclick = () => runFix('hostpreview', 'hostplan', 'PreviewHost', '');
+$('proposal').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-one], [data-cmd]');
+  if (b?.dataset.one) runFix('hostpreview', 'hostplan', 'PreviewHost', b.dataset.one);
+  if (b?.dataset.cmd) window.runtime.ClipboardSetText(b.dataset.cmd).then(() => toast('Comando copiato negli appunti'));
+});
 $('hostrefresh').onclick = () => runFix('hostupdate', 'updated', 'RefreshApt');
 $('fixout').addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');

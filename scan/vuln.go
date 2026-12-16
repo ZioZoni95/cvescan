@@ -33,6 +33,7 @@ var httpc = &http.Client{Timeout: 60 * time.Second}
 
 type osvVuln struct {
 	ID       string   `json:"id"`
+	Modified string   `json:"modified"`
 	Summary  string   `json:"summary"`
 	Details  string   `json:"details"`
 	Aliases  []string `json:"aliases"`
@@ -241,36 +242,10 @@ func post(url string, body, out any) error {
 	return json.NewDecoder(resp.Body).Decode(out)
 }
 
-func getVuln(id string) (v *osvVuln, err error) {
-	for try := 0; try < 3; try++ {
-		if v, err = getVulnOnce(id); err == nil {
-			return v, nil
-		}
-		if strings.HasSuffix(err.Error(), "HTTP 404") {
-			break
-		}
-		time.Sleep(time.Duration(try+1) * time.Second)
-	}
-	return nil, err
-}
-
-func getVulnOnce(id string) (*osvVuln, error) {
-	resp, err := httpc.Get(osvURL + "/vulns/" + id)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return nil, fmt.Errorf("OSV %s: HTTP %d", id, resp.StatusCode)
-	}
-	v := &osvVuln{}
-	return v, json.NewDecoder(resp.Body).Decode(v)
-}
-
 // fetchAll scarica i record in parallelo (16 alla volta). strict: un errore interrompe; altrimenti il record manca.
 // Di ogni record si tengono solo le voci "affected" dei pacchetti in keep (nome, ecosistema): quelli di Ubuntu
 // elencano ogni variante del kernel (~500 KB l'uno) e migliaia insieme occupavano gigabyte di RAM.
-func fetchAll(ids []string, strict bool, keep map[[2]string]bool) (map[string]*osvVuln, error) {
+func fetchAll(ids []string, strict bool, keep map[[2]string]bool, modified map[string]string) (map[string]*osvVuln, error) {
 	out := map[string]*osvVuln{}
 	var mu sync.Mutex
 	var firstErr error
@@ -281,7 +256,7 @@ func fetchAll(ids []string, strict bool, keep map[[2]string]bool) (map[string]*o
 		sem <- struct{}{}
 		go func() {
 			defer func() { <-sem; wg.Done() }()
-			v, err := getVuln(id)
+			v, err := getVuln(id, modified[id])
 			if err == nil {
 				for i := range v.Affected {
 					if p := &v.Affected[i].Package; p.Ecosystem == "PyPI" {
@@ -306,7 +281,8 @@ func fetchAll(ids []string, strict bool, keep map[[2]string]bool) (map[string]*o
 
 // queryOSV restituisce, per ogni pacchetto, gli ID delle sue vulnerabilità, seguendo tutte le pagine
 // (OSV ne dà al massimo 1000 per volta: il kernel Linux ne ha migliaia).
-func queryOSV(keys []Pkg) ([][]string, error) {
+// modified riceve la data dell'ultima modifica di ogni ID, per sapere se la copia su disco è ancora buona.
+func queryOSV(keys []Pkg, modified map[string]string) ([][]string, error) {
 	type q struct {
 		Package struct {
 			Name      string `json:"name"`
@@ -336,7 +312,8 @@ func queryOSV(keys []Pkg) ([][]string, error) {
 			var resp struct {
 				Results []struct {
 					Vulns []struct {
-						ID string `json:"id"`
+						ID       string `json:"id"`
+						Modified string `json:"modified"`
 					} `json:"vulns"`
 					NextPageToken string `json:"next_page_token"`
 				} `json:"results"`
@@ -351,6 +328,7 @@ func queryOSV(keys []Pkg) ([][]string, error) {
 				k := chunk[j]
 				for _, v := range r.Vulns {
 					out[k] = append(out[k], v.ID)
+					modified[v.ID] = v.Modified
 				}
 				if tokens[k] = r.NextPageToken; r.NextPageToken != "" {
 					next = append(next, k)
@@ -413,7 +391,8 @@ func Scan(image string, log func(string)) (*Result, error) {
 		pkg Pkg
 		id  string
 	}
-	found, err := queryOSV(keys)
+	modified := map[string]string{}
+	found, err := queryOSV(keys, modified)
 	if err != nil {
 		return nil, err
 	}
@@ -436,7 +415,7 @@ func Scan(image string, log func(string)) (*Result, error) {
 	for _, k := range keys {
 		keep[[2]string{k.Name, k.Eco}] = true
 	}
-	details, err := fetchAll(ids, true, keep)
+	details, err := fetchAll(ids, true, keep, modified)
 	if err != nil {
 		return nil, err
 	}
@@ -452,7 +431,7 @@ func Scan(image string, log func(string)) (*Result, error) {
 	for a := range aliasSet {
 		aliases = append(aliases, a)
 	}
-	extra, _ := fetchAll(aliases, false, nil) // molti CVE-xxx non esistono su OSV: si ignorano
+	extra, _ := fetchAll(aliases, false, nil, nil) // molti CVE-xxx non esistono su OSV: si ignorano
 
 	for _, h := range hits {
 		d := details[h.id]
