@@ -195,7 +195,7 @@ function renderDetail() {
 
   const chip = (l, v) => `<span class="chip">${l} <b>${esc(v)}</b></span>`;
   $('dmeta').innerHTML = d.time ? [
-    chip('Sistema', d.info.os), chip('Ecosistemi', (d.info.ecosystems || []).join(', ') || '–'),
+    chip('Sistema', d.info.os), host && d.kernel ? chip('Kernel in uso', d.kernel) : '', chip('Ecosistemi', (d.info.ecosystems || []).join(', ') || '–'),
     chip('Pacchetti', d.info.packages), chip('CVE', d.cves), chip('Con fix', d.fixable),
     `<span class="chip" title="Occorrenze per pacchetto binario: è il numero mostrato da Harbor/Trivy">Occorrenze <b>${d.occurrences}</b></span>`,
     chip('Scansione', rel(d.time)),

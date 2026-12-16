@@ -85,6 +85,7 @@ type Detail struct {
 	ImageRepo   string      `json:"imageRepo"`
 	PatchTag    string      `json:"patchTag"`
 	FixTag      string      `json:"fixTag"`
+	Kernel      string      `json:"kernel"` // solo per il PC
 }
 
 func (a *App) row(img string) Row {
@@ -123,6 +124,9 @@ func (a *App) Overview() Overview {
 func (a *App) Image(name string) Detail {
 	d := Detail{Row: a.row(name), Vulns: []scan.Vuln{}, Plan: []string{},
 		ImageRepo: scan.Repo(name), PatchTag: scan.FixedTag(name, "patched"), FixTag: scan.FixedTag(name, "cvefix")}
+	if name == scan.Host {
+		d.Kernel = scan.RunningKernel()
+	}
 	if r := a.sc.State(name).Result; r != nil {
 		d.Info, d.Vulns, d.Plan, d.Occurrences = r.Info, light(r.Vulns), scan.FixPlan(r), r.Stats().Occurrences
 	}

@@ -26,6 +26,12 @@ func HostSupported() bool {
 	return err == nil
 }
 
+// RunningKernel: il kernel in esecuzione adesso, che dopo un aggiornamento non è per forza l'ultimo installato.
+func RunningKernel() string {
+	b, _ := os.ReadFile(filepath.Join(hostRoot, "proc/sys/kernel/osrelease"))
+	return strings.TrimSpace(string(b))
+}
+
 // hostFiles legge dal PC gli stessi file che imageFiles estrae da un'immagine.
 // Oltre a dpkg aggiunge il software installato fuori da apt (vedi hostApps).
 func hostFiles() (map[string]any, error) {
@@ -213,8 +219,7 @@ func PreviewHost(r *Result, log func(string)) (*HostPlan, error) {
 			p.Missing = append(p.Missing, t)
 		}
 	}
-	running, _ := os.ReadFile(filepath.Join(hostRoot, "proc/sys/kernel/osrelease"))
-	splitOldKernels(p, strings.TrimSpace(string(running)), string(status))
+	splitOldKernels(p, RunningKernel(), string(status))
 	if len(p.RemovePkgs) > 0 {
 		if err := simulateRemoval(p.RemovePkgs, log); err != nil {
 			p.RemoveNote = err.Error()
