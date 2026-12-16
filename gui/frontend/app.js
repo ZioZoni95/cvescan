@@ -261,7 +261,7 @@ function renderVulns() {
   // il resto si aggiunge scorrendo: migliaia di righe insieme bloccano la webview
   S.rows.slice(0, S.shown).forEach((v, i) => {
     h += `<tr data-i="${i}" class="${i === S.open ? 'sel' : ''} ${v.ignored ? 'acc' : ''}"><td><span class="sev-badge sev-${v.sev}">${SEVLBL[v.sev]}</span></td>
-      <td class="mono" title="${esc(v.id)}">${esc(v.id)}${bulletinTag(v)}</td><td title="${esc(v.pkg)}">${esc(v.pkg)}</td><td class="ver" title="${esc(v.ver)}">${esc(v.ver)}</td>
+      <td class="mono" title="${esc(v.id)}">${esc(v.id)}${bulletinTag(v)}</td><td title="${esc(v.pkg)}">${esc(v.pkg)}</td><td class="ver" title="${esc(v.ver)}">${esc(v.ver)}${kernelTag(v.pkg, v.ver)}</td>
       <td>${v.fixed ? `<span class="fixed">${esc(v.fixed)}</span>` : '<span class="n0">nessuno</span>'}</td>
       <td class="num">${v.score ? v.score.toFixed(1) : '<span class="n0">–</span>'}</td><td class="muted" title="${esc(v.summary)}">${esc(v.summary)}</td></tr>`;
   });
@@ -337,7 +337,7 @@ async function openDrawer(i) {
       <dl class="fields">
         <dt>Pacchetto</dt><dd class="mono">${esc(v.pkg)}</dd>
         <dt>Ecosistema</dt><dd>${esc(v.eco)}</dd>
-        <dt>Installata</dt><dd class="mono">${esc(v.ver)}</dd>
+        <dt>Installata</dt><dd class="mono">${esc(v.ver)}${kernelTag(v.pkg, v.ver)}</dd>
         <dt>Fix</dt><dd>${v.fixed ? `<span class="fixed">${esc(v.fixed)}</span>` : '<span class="muted">nessuna versione corretta disponibile</span>'}</dd>
         ${(v.aliases || []).length ? `<dt>Alias</dt><dd class="tags">${v.aliases.map((a) => `<span>${esc(a)}</span>`).join('')}</dd>` : ''}
       </dl>
@@ -400,6 +400,13 @@ function rowAction(g) {
   return `<button class="btn small" data-cmd="${esc(cmd)}" title="${esc(cmd)}">Copia comando</button>`;
 }
 
+// sul PC possono essere installati più kernel: si dice quale sta girando (7.0.0-48-generic -> versione 7.0.0-48.x)
+function kernelTag(pkg, ver) {
+  const running = S.detail?.kernel?.replace(/-[a-z]+$/, '');
+  if (!running || pkg !== 'linux') return '';
+  return ver.startsWith(running + '.') ? '<span class="tag">in uso</span>' : '<span class="tag">non in uso</span>';
+}
+
 // raggruppa le CVE correggibili per ciò che va aggiornato
 function renderProposal() {
   const d = S.detail;
@@ -428,7 +435,7 @@ function renderProposal() {
     <thead><tr><th>Tipo</th><th>Cosa aggiornare</th><th>Ora hai</th><th>Serve almeno</th><th class="num">CVE risolte</th><th>La peggiore</th>${d.name === HOST ? '<th></th>' : ''}</tr></thead>
     <tbody>${rows.map((g) => `<tr><td class="muted">${label[g.kind]}</td><td title="${esc([...g.bins].join(', '))}">${g.kind === 'std' ? 'Go (libreria standard)' : esc(g.pkg)}${
       g.kind === 'os' && !g.bins.has(g.pkg) ? ` <span class="muted">(${esc([...g.bins][0])}${g.bins.size > 1 ? ` +${g.bins.size - 1}` : ''})</span>` : ''}</td>
-      <td class="ver" title="${esc(g.ver)}">${esc(g.ver)}</td><td><span class="fixed" title="${esc(g.fixed)}">${esc(g.fixed)}</span></td><td class="num">${g.ids.size}</td>
+      <td class="ver" title="${esc(g.ver)}">${esc(g.ver)}${kernelTag(g.pkg, g.ver)}</td><td><span class="fixed" title="${esc(g.fixed)}">${esc(g.fixed)}</span></td><td class="num">${g.ids.size}</td>
       <td><span class="sev-badge sev-${SEVS[g.worst]}">${SEVLBL[SEVS[g.worst]]}</span></td>${d.name === HOST ? `<td class="num">${rowAction(g)}</td>` : ''}</tr>`).join('')}</tbody></table></div>`
     : '<h3>Niente da correggere</h3><p class="muted">Nessuna CVE ha ancora una versione corretta.</p>';
 }
