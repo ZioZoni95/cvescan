@@ -173,7 +173,7 @@ func Run(sc *scan.Scanner, hidden bool) error {
 	stopTray := func() {}
 	return wails.Run(&options.App{
 		Title: "cvescan", Width: 1360, Height: 860, MinWidth: 980, MinHeight: 600,
-		BackgroundColour: &options.RGBA{R: 12, G: 12, B: 14, A: 255},
+		BackgroundColour: &options.RGBA{R: 17, G: 19, B: 24, A: 255},
 		AssetServer:      &assetserver.Options{Assets: assets},
 		StartHidden:      hidden && waitTray(10*time.Second),
 		OnStartup:        func(ctx context.Context) { a.ctx = ctx; stopTray = a.startTray(ctx) },
