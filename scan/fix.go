@@ -41,6 +41,7 @@ func upgradesFor(r *Result) upgrades {
 			continue
 		}
 		switch {
+		case isLang(v.Eco): // si aggiornano nel progetto che li contiene, non con apt/apk
 		case v.Eco != "Go":
 			for _, w := range v.Where {
 				if safePkg.MatchString(w) {

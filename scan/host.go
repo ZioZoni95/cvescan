@@ -27,7 +27,7 @@ func HostSupported() bool {
 }
 
 // hostFiles legge dal PC gli stessi file che imageFiles estrae da un'immagine.
-// shortcut: solo pacchetti dpkg; snap, flatpak, pip e npm non sono controllati.
+// Oltre a dpkg aggiunge il software installato fuori da apt (vedi hostApps).
 func hostFiles() (map[string]any, error) {
 	status, err := os.ReadFile(filepath.Join(hostRoot, dpkgStatus))
 	if err != nil {
@@ -41,7 +41,9 @@ func hostFiles() (map[string]any, error) {
 	if ecosystem(osr) == "" {
 		return nil, errors.New("distribuzione non supportata: " + osr["PRETTY_NAME"])
 	}
-	return map[string]any{dpkgStatus: string(status), "etc/os-release": string(rel), "usr/bin/apt-get": true}, nil
+	files := map[string]any{dpkgStatus: string(status), "etc/os-release": string(rel), "usr/bin/apt-get": true}
+	hostApps(files)
+	return files, nil
 }
 
 // hostChanged: i pacchetti sono cambiati dopo la scansione (aggiornamenti fatti anche fuori da cvescan).

@@ -166,6 +166,10 @@ func goBuildInfo(b []byte) *GoBin {
 	if err != nil {
 		return nil
 	}
+	return goBin(bi)
+}
+
+func goBin(bi *buildinfo.BuildInfo) *GoBin {
 	gb := &GoBin{GoVersion: bi.GoVersion, Mods: map[string]string{}}
 	for _, d := range bi.Deps {
 		m := d

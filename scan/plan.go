@@ -45,6 +45,30 @@ func sortedKeys(m map[string]bool) []string {
 	return out
 }
 
+// outsideApt: una riga di commento per ogni pacchetto npm, Python o modulo Go del PC con una versione corretta.
+func outsideApt(vulns []Vuln) []string {
+	fixed, where := map[string]string{}, map[string][]string{}
+	for _, v := range vulns {
+		if v.Fixed == "" || !isLang(v.Eco) && v.Eco != "Go" || !safeVer.MatchString(v.Fixed) {
+			continue
+		}
+		k := v.Eco + " " + v.Pkg + " " + v.Ver
+		if cur := fixed[k]; cur == "" || semverLess(cur, v.Fixed) {
+			fixed[k], where[k] = v.Fixed, v.Where
+		}
+	}
+	out := []string{}
+	for k, f := range fixed {
+		line := "# " + k + " -> " + f + " in " + where[k][0]
+		if n := len(where[k]); n > 1 {
+			line += fmt.Sprintf(" (+%d)", n-1)
+		}
+		out = append(out, line)
+	}
+	sort.Strings(out)
+	return out
+}
+
 // FixPlan restituisce il piano di correzione: righe che iniziano con '#' sono commenti, le altre comandi.
 func FixPlan(r *Result) []string {
 	c := *r // le CVE accettate non entrano nel piano; i nomi non validi nemmeno (il piano si incolla in shell)
@@ -61,6 +85,10 @@ func FixPlan(r *Result) []string {
 		if len(u.pkgs) > 0 {
 			plan = append(plan, "# Pacchetti installati su questo PC (il kernel nuovo vale dopo il riavvio)",
 				"sudo apt-get update", "sudo apt-get install --only-upgrade "+strings.Join(u.pkgs, " "))
+		}
+		if other := outsideApt(r.Vulns); len(other) > 0 {
+			plan = append(plan, "", "# Fuori da apt: si aggiornano a mano, nel progetto o programma indicato")
+			plan = append(plan, other...)
 		}
 		return plan
 	}

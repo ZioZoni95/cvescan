@@ -16,11 +16,11 @@ App desktop e TUI in Go · dati da [OSV.dev](https://osv.dev) · tutto in locale
 
 ## Cosa fa
 
-- **Scansiona** le immagini Docker locali (dpkg, apk, binari Go, anche distroless) e i pacchetti apt del PC.
+- **Scansiona** le immagini Docker locali (dpkg, apk, binari Go, anche distroless) e il PC (pacchetti apt, Python, npm, programmi Go).
 - **Corregge con anteprima**: nulla cambia senza la tua conferma.
 - **Avvisa** quando escono bollettini che ti riguardano, anche dalla barra di sistema.
 
-A OSV.dev vengono inviati solo nomi e versioni dei pacchetti.
+A OSV.dev vengono inviati solo nomi e versioni dei pacchetti (compresi quelli dei progetti nella tua home).
 
 ## Installazione
 
@@ -60,7 +60,7 @@ Servono Go 1.26+ e Docker. Per la GUI anche `gcc libgtk-3-dev libwebkit2gtk-4.1-
 
 ## Limiti
 
-- Del PC controlla solo i pacchetti apt/dpkg (non snap, flatpak, pip, npm). I pacchetti di repository di terzi possono non avere dati su OSV.
+- Del PC controlla i pacchetti apt/dpkg, i pacchetti Python e npm e i binari Go in home, `/usr/local` e `/opt` (non snap, flatpak, jar, gem, crate). Con apt aggiorna solo i primi; per gli altri indica dove sono. I pacchetti di repository di terzi possono non avere dati su OSV.
 - I bollettini si abbinano per codice CVE, non per nome del prodotto.
 - La build di verifica usa la cartella scelta come contesto, senza build-arg né secret.
 - cvescan non sa quali tag esistono nel tuo registry.

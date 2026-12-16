@@ -185,6 +185,7 @@ func vendorSeverity(v *osvVuln, name, eco string) string {
 // fixedVersion: per Go (semver) sceglie il fix dell'intervallo che contiene la versione installata
 // (es. 1.26.5 -> 1.26.6, non 1.27.0-rc.3 di un altro ramo). Per i pacchetti distro c'è di norma un solo fix.
 func fixedVersion(v *osvVuln, name, eco, installed string) string {
+	semver, last := eco == "Go" || isLang(eco), ""
 	for _, a := range v.Affected {
 		if a.Package.Name != name || a.Package.Ecosystem != eco {
 			continue
@@ -197,7 +198,7 @@ func fixedVersion(v *osvVuln, name, eco, installed string) string {
 					intro = x
 				}
 				if f, ok := e["fixed"]; ok {
-					if eco == "Go" && (intro == "0" || !semverLess(installed, intro)) && semverLess(installed, f) {
+					if semver && (intro == "0" || !semverLess(installed, intro)) && semverLess(installed, f) {
 						return f
 					}
 					fix = f
@@ -205,10 +206,13 @@ func fixedVersion(v *osvVuln, name, eco, installed string) string {
 			}
 		}
 		if fix != "" {
-			return fix
+			if !semver {
+				return fix
+			}
+			last = fix
 		}
 	}
-	return ""
+	return last
 }
 
 // severityAliases: alias da cui prendere la severità quando il record non ne ha (GO-xxxx, CGA-xxxx), in ordine di preferenza.
@@ -279,6 +283,11 @@ func fetchAll(ids []string, strict bool, keep map[[2]string]bool) (map[string]*o
 			defer func() { <-sem; wg.Done() }()
 			v, err := getVuln(id)
 			if err == nil {
+				for i := range v.Affected {
+					if p := &v.Affected[i].Package; p.Ecosystem == "PyPI" {
+						p.Name = pyName(p.Name)
+					}
+				}
 				v.Affected = slices.DeleteFunc(v.Affected, func(a affected) bool { return !keep[[2]string{a.Package.Name, a.Package.Ecosystem}] })
 				v.Affected = slices.Clip(v.Affected) // libera l'array originale, con le voci scartate
 			}
@@ -357,7 +366,7 @@ func queryOSV(keys []Pkg) ([][]string, error) {
 func Scan(image string, log func(string)) (*Result, error) {
 	read := imageFiles
 	if image == Host {
-		log("Leggo i pacchetti installati su questo PC ...")
+		log("Leggo i pacchetti installati e cerco in home, /usr/local e /opt ...")
 		read = func(string) (map[string]any, error) { return hostFiles() }
 	} else {
 		log("Estraggo " + image + " ...")

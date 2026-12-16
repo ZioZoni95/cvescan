@@ -145,6 +145,10 @@ func collect(files map[string]any) (map[string]string, map[Pkg]map[string]bool) 
 				f.add(m, ver, p)
 			}
 			add(f, "Go")
+		case *langPkg:
+			f := found{}
+			f.add(t.Name, t.Version, t.Where)
+			add(f, t.Eco)
 		case string:
 			if eco == "" {
 				continue

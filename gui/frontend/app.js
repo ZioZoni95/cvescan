@@ -186,7 +186,7 @@ function renderDetail() {
   const d = S.detail;
   const host = d.name === HOST;
   $('dname').textContent = host ? 'Questo PC' : d.short;
-  $('drepo').textContent = host ? 'pacchetti installati con apt' : d.repo || 'immagine locale';
+  $('drepo').textContent = host ? 'pacchetti apt, Python, npm e programmi Go' : d.repo || 'immagine locale';
   $('dstale').hidden = !d.stale || host;
   $('hoststale').hidden = !d.stale || !host;
   $('rescan').disabled = d.state === 'scanning';
@@ -381,7 +381,7 @@ function renderProposal() {
   const groups = new Map();
   for (const v of d.vulns) {
     if (!v.fixed || v.ignored) continue;
-    const kind = v.eco !== 'Go' ? 'os' : v.pkg === 'stdlib' ? 'std' : 'mod';
+    const kind = v.eco === 'npm' || v.eco === 'PyPI' ? v.eco : v.eco !== 'Go' ? 'os' : v.pkg === 'stdlib' ? 'std' : 'mod';
     const k = `${kind}|${v.pkg}|${v.ver}`;
     const g = groups.get(k) || { kind, pkg: v.pkg, ver: v.ver, fixed: v.fixed, ids: new Set(), worst: 4, bins: new Set() };
     v.where.forEach((w) => g.bins.add(w));
@@ -396,7 +396,7 @@ function renderProposal() {
   $('patchn').textContent = os === 1 ? '1 pacchetto di sistema' : `${os} pacchetti di sistema`;
   $('patch').hidden = !os;
   const rest = d.cves - d.fixable;
-  const label = { os: 'Pacchetto di sistema', std: 'Toolchain Go', mod: 'Modulo Go' };
+  const label = { os: 'Pacchetto di sistema', std: 'Toolchain Go', mod: 'Modulo Go', npm: 'npm', PyPI: 'Python' };
   $('proposal').innerHTML = rows.length ? `<h3>${d.name === HOST ? `Da dove vengono le ${d.fixable} CVE correggibili (su ${d.cves})` : `Cosa propongo: ${rows.length} aggiornamenti risolvono ${d.fixable} CVE su ${d.cves}`}</h3>
     ${rest ? `<p class="muted">Le altre ${rest} non hanno ancora una versione corretta: restano, puoi solo accettarle.</p>` : ''}
     <div class="proptable"><table class="grid"><colgroup><col style="width:170px"><col><col style="width:22%"><col style="width:22%"><col style="width:120px"><col style="width:110px"></colgroup>
