@@ -60,7 +60,7 @@ Servono Go 1.26+ e Docker. Per la GUI anche `gcc libgtk-3-dev libwebkit2gtk-4.1-
 
 ## Limiti
 
-- Del PC controlla i pacchetti apt/dpkg, i pacchetti Python e npm e i binari Go in home, `/usr/local` e `/opt` (non snap, flatpak, jar, gem, crate). Con apt aggiorna solo i primi; per gli altri indica dove sono. I pacchetti di repository di terzi possono non avere dati su OSV.
+- Del PC controlla i pacchetti apt/dpkg, i pacchetti Python e npm e i binari Go in home (esclusi i download e gli ambienti Python rotti), `/usr/local` e `/opt` (non snap, flatpak, jar, gem, crate). Con apt aggiorna solo i primi; per gli altri indica dove sono. I pacchetti di repository di terzi possono non avere dati su OSV.
 - I bollettini si abbinano per codice CVE, non per nome del prodotto.
 - La build di verifica usa la cartella scelta come contesto, senza build-arg né secret.
 - cvescan non sa quali tag esistono nel tuo registry.

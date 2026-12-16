@@ -34,8 +34,9 @@ func pyName(n string) string { return strings.ToLower(pySep.ReplaceAllString(n, 
 func hostApps(files map[string]any) {
 	home, _ := os.UserHomeDir()
 	skip := map[string]bool{}
-	// cache, cestino e sorgenti scaricati non sono software installato
-	for _, d := range []string{".cache", "go/pkg", ".local/share/Trash", ".local/share/docker", "snap"} {
+	// cache, cestino, download e sorgenti scaricati non sono software installato
+	// shortcut: ciò che si esegue direttamente dalla cartella dei download non viene controllato
+	for _, d := range []string{".cache", "go/pkg", ".local/share/Trash", ".local/share/docker", "snap", downloadDir(home)} {
 		skip[filepath.Join(hostRoot, home, d)] = true
 	}
 	for _, root := range []string{home, "usr/local", "opt"} {
@@ -47,7 +48,7 @@ func hostApps(files map[string]any) {
 			case err != nil: // cartella non leggibile: si salta
 				return nil
 			case d.IsDir():
-				if skip[p] || d.Name() == ".git" || strings.ContainsAny(p, "\r\n") {
+				if skip[p] || d.Name() == ".git" || strings.ContainsAny(p, "\r\n") || brokenVenv(p) {
 					return filepath.SkipDir
 				}
 			case !d.Type().IsRegular():
@@ -71,6 +72,41 @@ func hostApps(files map[string]any) {
 			return nil
 		})
 	}
+}
+
+// downloadDir: la cartella dei download rispetto alla home; il nome dipende dalla lingua (Scaricati, Downloads...).
+func downloadDir(home string) string {
+	b, _ := os.ReadFile(filepath.Join(hostRoot, home, ".config/user-dirs.dirs"))
+	for _, l := range strings.Split(string(b), "\n") {
+		if v, ok := strings.CutPrefix(l, `XDG_DOWNLOAD_DIR="$HOME/`); ok {
+			if d := strings.Trim(v, `"/`); d != "" { // vuota = coincide con la home: non va saltata
+				return d
+			}
+		}
+	}
+	return "Downloads"
+}
+
+// brokenVenv: un ambiente Python copiato da un altro PC, il cui interprete non esiste: non è utilizzabile.
+func brokenVenv(dir string) bool {
+	if _, err := os.Stat(filepath.Join(dir, "pyvenv.cfg")); err != nil {
+		return false
+	}
+	f, err := os.Open(filepath.Join(dir, "bin/pip"))
+	if err != nil {
+		return false // senza pip (es. uv) non si può dire: si controlla
+	}
+	defer f.Close()
+	s := bufio.NewScanner(f)
+	if !s.Scan() {
+		return false
+	}
+	interp, ok := strings.CutPrefix(s.Text(), "#!")
+	if !ok || !filepath.IsAbs(interp) {
+		return false
+	}
+	_, err = os.Stat(filepath.Join(hostRoot, interp))
+	return os.IsNotExist(err)
 }
 
 // npmPackage: solo i package.json di pacchetti installati, cioè node_modules/<nome> o node_modules/@ambito/<nome>.

@@ -24,6 +24,11 @@ func TestHostApps(t *testing.T) {
 	write("home/u/app/node_modules/x/package.json", `{"name":"x\nrm -rf /","version":"1.0.0"}`)
 	write("home/u/.cache/node_modules/y/package.json", `{"name":"y","version":"1.0.0"}`)
 	write("home/u/v/lib/python3.14/site-packages/Foo_Bar-2.0.dist-info/METADATA", "Name: Foo_Bar\nVersion: 2.0\n\nVersion: 9\n")
+	write("home/u/.config/user-dirs.dirs", `XDG_DOWNLOAD_DIR="$HOME/Scaricati"`+"\n")
+	write("home/u/Scaricati/p/node_modules/z/package.json", `{"name":"z","version":"1.0.0"}`)
+	write("home/u/copiato/pyvenv.cfg", "")
+	write("home/u/copiato/bin/pip", "#!/home/altro/.venv/bin/python3\n")
+	write("home/u/copiato/lib/python3.12/site-packages/q-1.0.dist-info/METADATA", "Name: q\nVersion: 1.0\n")
 	files := map[string]any{}
 	hostApps(files)
 	_, pkgs := collect(files)
