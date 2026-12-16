@@ -12,7 +12,7 @@ const S = {
   view: 'over', ov: null, sum: null, sumSig: '', dashSig: '',
   iq: '', ifilter: 'all', isort: { k: 'risk', asc: false },
   sel: '', detail: null, detSig: '',
-  sevf: '', fixonly: false, showacc: false, fix: {}, vq: '', tab: 'vulns', vsort: { k: 'sev', asc: false }, rows: [], open: -1,
+  sevf: '', fixonly: false, showacc: false, fix: {}, vq: '', tab: 'vulns', vsort: { k: 'sev', asc: false }, rows: [], open: -1, shown: 200,
 };
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -161,7 +161,7 @@ function showDash() {
 
 async function showDetail(name) {
   const host = name === HOST;
-  switchView('detail'); S.sel = name; S.detSig = ''; S.sevf = ''; S.vq = ''; S.fixonly = false; S.showacc = false; S.open = -1;
+  switchView('detail'); S.sel = name; S.detSig = ''; S.sevf = ''; S.vq = ''; S.fixonly = false; S.showacc = false; S.open = -1; S.shown = 200;
   $('vq').value = ''; $('fixonly').checked = false; $('showacc').checked = false;
   $('fixdir').value = '';
   $('hostfix').hidden = !host;
@@ -258,7 +258,8 @@ function renderVulns() {
   let h = `<colgroup><col style="width:112px"><col style="width:210px"><col style="width:20%"><col style="width:15%"><col style="width:13%">
     <col style="width:70px"><col></colgroup><thead><tr>${th('sev', 'Severità')}${th('id', 'ID')}${th('pkg', 'Pacchetto')}
     <th>Installata</th><th>Fix</th>${th('cvss', 'CVSS', 'num')}<th>Descrizione</th></tr></thead><tbody>`;
-  S.rows.forEach((v, i) => {
+  // il resto si aggiunge scorrendo: migliaia di righe insieme bloccano la webview
+  S.rows.slice(0, S.shown).forEach((v, i) => {
     h += `<tr data-i="${i}" class="${i === S.open ? 'sel' : ''} ${v.ignored ? 'acc' : ''}"><td><span class="sev-badge sev-${v.sev}">${SEVLBL[v.sev]}</span></td>
       <td class="mono" title="${esc(v.id)}">${esc(v.id)}${bulletinTag(v)}</td><td title="${esc(v.pkg)}">${esc(v.pkg)}</td><td class="ver" title="${esc(v.ver)}">${esc(v.ver)}</td>
       <td>${v.fixed ? `<span class="fixed">${esc(v.fixed)}</span>` : '<span class="n0">nessuno</span>'}</td>
@@ -269,6 +270,13 @@ function renderVulns() {
   }
   $('vtable').innerHTML = h + '</tbody>';
 }
+
+$('vtable').parentElement.addEventListener('scroll', (e) => {
+  const el = e.target;
+  if (S.shown >= S.rows.length || el.scrollTop + el.clientHeight < el.scrollHeight - 600) return;
+  S.shown += 200;
+  renderVulns();
+});
 
 $('vtable').addEventListener('click', (e) => {
   const th = e.target.closest('th[data-k]');
@@ -305,10 +313,18 @@ $('fixcall').addEventListener('click', (e) => { if (e.target.closest('[data-act=
 
 /* ---------- pannello CVE ---------- */
 
-function openDrawer(i) {
+async function openDrawer(i) {
   const v = S.rows[i];
   if (!v) return;
   S.open = i;
+  if (i >= S.shown) { S.shown = i + 100; renderVulns(); }
+  if (!v.full) { // descrizione e riferimenti arrivano solo quando servono
+    try {
+      const d = await A().Vuln(S.sel, v.id, v.pkg, v.ver);
+      Object.assign(v, { summary: d.summary, details: d.details, refs: d.refs, full: true });
+    } catch (e) { toast(String(e), true); }
+    if (S.open !== i || S.rows[i] !== v) return;
+  }
   document.querySelectorAll('#vtable tr.sel').forEach((t) => t.classList.remove('sel'));
   const tr = document.querySelector(`#vtable tr[data-i="${i}"]`);
   if (tr) { tr.classList.add('sel'); tr.scrollIntoView({ block: 'nearest' }); }

@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -123,9 +124,33 @@ func (a *App) Image(name string) Detail {
 	d := Detail{Row: a.row(name), Vulns: []scan.Vuln{}, Plan: []string{},
 		ImageRepo: scan.Repo(name), PatchTag: scan.FixedTag(name, "patched"), FixTag: scan.FixedTag(name, "cvefix")}
 	if r := a.sc.State(name).Result; r != nil {
-		d.Info, d.Vulns, d.Plan, d.Occurrences = r.Info, r.Vulns, scan.FixPlan(r), r.Stats().Occurrences
+		d.Info, d.Vulns, d.Plan, d.Occurrences = r.Info, light(r.Vulns), scan.FixPlan(r), r.Stats().Occurrences
 	}
 	return d
+}
+
+// light toglie i testi lunghi: sul PC sono migliaia di righe e 23 MB, da trasferire a ogni cambio di schermata.
+func light(vulns []scan.Vuln) []scan.Vuln {
+	out := slices.Clone(vulns) // quelle in cache restano intere
+	for i := range out {
+		out[i].Details, out[i].Refs = "", nil
+		if r := []rune(out[i].Summary); len(r) > 200 {
+			out[i].Summary = string(r[:200]) + "…"
+		}
+	}
+	return out
+}
+
+// Vuln è la riga completa, per il pannello di dettaglio.
+func (a *App) Vuln(name, id, pkg, ver string) (scan.Vuln, error) {
+	if r := a.sc.State(name).Result; r != nil {
+		for _, v := range r.Vulns {
+			if v.ID == id && v.Pkg == pkg && v.Ver == ver {
+				return v, nil
+			}
+		}
+	}
+	return scan.Vuln{}, fmt.Errorf("%s non è più nella scansione", id)
 }
 
 func (a *App) Summary() scan.Summary { return a.sc.Summary() }
