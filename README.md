@@ -69,7 +69,6 @@ Servono Go 1.26+ e Docker. Per la GUI anche `gcc libgtk-3-dev libwebkit2gtk-4.1-
 ## Prossimi passi
 
 - [ ] «Ti riguarda» e notifiche: ignorare per le immagini i bollettini del kernel che toccano solo gli header (`linux-libc-dev`): oggi sono falsi allarmi.
-- [ ] Impaginazione alla larghezza minima (980 px): barra in alto e ricerca vengono tagliate.
 - [ ] Titoli dei bollettini del kernel senza la frase iniziale ripetuta.
 - [ ] Questo PC → Correggi: il pulsante «Anteprima» sopra il risultato.
 - [ ] Schede e riquadri con lo stesso conteggio delle CVE (oggi la scheda conta le occorrenze per versione).
